@@ -53,7 +53,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 19;
+const APP_VERSION = 20;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -63,12 +63,7 @@ function defaultBudget() {
     accounts: { cash: 0, mono: 0, privat: 0, transit: 0 },
     envelopes: envs,
     txs: [],
-    recurring: [
-      { id: uid(), name: 'Оренда', amount: 9000, day: 6, cat: 'Оренда', envId: E('Оренда'), approx: false, from: mk },
-      { id: uid(), name: 'Комуналка', amount: 1000, day: 6, cat: 'Комунальні', envId: E('Комуналка'), approx: true, from: mk },
-      { id: uid(), name: 'Інтернет', amount: 300, day: 3, cat: 'Інтернет', envId: E("Інтернет і зв'язок"), approx: false, from: mk },
-      { id: uid(), name: 'Київстар', amount: 200, day: 10, cat: 'Київстар', envId: E("Інтернет і зв'язок"), approx: false, from: mk },
-    ],
+    recurring: [],
     payments: [],
     savings: [{ id: uid(), name: 'Фінансова подушка', target: 60000, saved: 0, cushion: true }],
     debts: [],
@@ -1106,12 +1101,9 @@ function utils() {
   const b = B();
   if (!b.utils) b.utils = {
     tariffs: { gas: 7.95, gasDel: 97.5, el: 4.32, water: 45.52, drain: 35.48, waterFee: 26 },
-    base: { gas: 12897, el: 24946, water: 1523, date: '2026-11-01' },
+    base: null,
     cur: { gas: '', el: '', water: '', date: today() },
-    history: [
-      { month: '2026-09', parts: { gas: 39.75, gasDel: 97.5, el: 237.6, water: 136.5, drain: 106.4, waterFee: 26 }, total: 643.75, note: 'з 8 вересня' },
-      { month: '2026-10', parts: { gas: 135.15, gasDel: 97.5, el: 302.4, water: 136.5, drain: 106.4, waterFee: 26 }, total: 803.95, readings: { gas: 12897, el: 24946, water: 1523 } },
-    ],
+    history: [],
   };
   return b.utils;
 }
@@ -1139,13 +1131,13 @@ window.U = {
     const el = document.getElementById('u-live'); if (el) el.innerHTML = utilLive();
   },
   editBase() {
-    const u = utils(), b = u.base;
+    const u = utils(), b = u.base || { gas: '', el: '', water: '', date: today() };
     openModal(`<h3>Від яких показників рахуємо</h3><p class="muted small" style="margin-bottom:10px">Це показники, з яких почався поточний місяць (останні, за якими ти вже заплатила).</p>
       <div class="row2"><div class="field"><label>🔥 Газ, м³</label><input id="ub-gas" inputmode="decimal" value="${b.gas}"></div><div class="field"><label>⚡ Світло, кВт·год</label><input id="ub-el" inputmode="decimal" value="${b.el}"></div></div>
       <div class="row2"><div class="field"><label>💧 Вода, м³</label><input id="ub-water" inputmode="decimal" value="${b.water}"></div><div class="field"><label>Дата</label><input type="date" id="ub-date" value="${b.date}"></div></div>
       <div class="m-foot"><button class="btn ghost" onclick="closeModal()">Скасувати</button><button class="btn" onclick="U.saveBase()">Зберегти</button></div>`);
   },
-  saveBase() { const b = utils().base; b.gas = num(val('ub-gas')); b.el = num(val('ub-el')); b.water = num(val('ub-water')); b.date = val('ub-date') || b.date; closeModal(); commit(); },
+  saveBase() { const u = utils(); if (!u.base) u.base = {}; const b = u.base; b.gas = num(val('ub-gas')); b.el = num(val('ub-el')); b.water = num(val('ub-water')); b.date = val('ub-date') || b.date; closeModal(); commit(); },
   tariffs() {
     const t = utils().tariffs;
     openModal(`<h3>Тарифи</h3>${Object.entries(UPARTS).map(([k, [n]]) => `<div class="field"><label>${n}${['gasDel', 'waterFee'].includes(k) ? ', ₴ на місяць' : k === 'el' ? ', ₴ за кВт·год' : ', ₴ за м³'}</label><input id="ut-${k}" inputmode="decimal" value="${t[k]}"></div>`).join('')}
@@ -1179,7 +1171,8 @@ window.U = {
   pick(mk) { S.ui.uSel = S.ui.uSel === mk ? null : mk; persist(false); render(); },
 };
 function utilLive() {
-  const u = utils(), t = u.tariffs, c = utilCalc(u.base, u.cur, t);
+  const u = utils(); if (!u.base) return '';
+  const t = u.tariffs, c = utilCalc(u.base, u.cur, t);
   const row = (name, calc, sum) => `<div class="kv"><span>${name}${calc ? `<div class="tiny muted">${calc}</div>` : ''}</span><b>${fmt2(sum)} ₴</b></div>`;
   const has = c.dg != null || c.de != null || c.dw != null;
   let html = row('🔥 Газ', c.dg != null ? `${Math.floor(num(u.cur.gas))} − ${Math.floor(u.base.gas)} = ${c.dg} м³ × ${t.gas}` : 'впиши показник', c.parts.gas)
@@ -1211,7 +1204,7 @@ function utilLive() {
 }
 function utilChart(year) {
   const u = utils();
-  const cur = utilCalc(u.base, u.cur, u.tariffs), curMk = monthKey(u.base.date);
+  const cur = u.base ? utilCalc(u.base, u.cur, u.tariffs) : { dg: null, de: null, dw: null }, curMk = u.base ? monthKey(u.base.date) : '';
   const months = [...Array(12).keys()].map(i => `${year}-${pad(i + 1)}`);
   const data = months.map(mk => { const h = u.history.find(x => x.month === mk); if (h) return { mk, g: groupSum(h.parts), total: h.total }; if (mk === curMk && (cur.dg != null || cur.de != null || cur.dw != null)) return { mk, g: groupSum(cur.parts), total: cur.total, live: true }; return { mk, g: null, total: 0 }; });
   const max = Math.max(500, ...data.map(d => d.total)) * 1.12;
@@ -1231,6 +1224,9 @@ function utilChart(year) {
   return { svg: `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">${grid}${bars}</svg>`, data };
 }
 function vUtil() {
+  if (!utils().base) return `<section class="card" style="max-width:560px"><div class="card-h"><h3>🧾 Комуналка</h3><button class="btn ghost sm" onclick="U.tariffs()">Тарифи</button></div>
+    <p class="small" style="margin-bottom:10px">Щоб рахувати, впиши <b>стартові показники</b>: ті, від яких починається поточний місяць (за якими ти вже заплатила).</p>
+    <button class="btn" onclick="U.editBase()">Вписати стартові показники</button></section>`;
   const u = utils(), year = S.ui.uYear || +today().slice(0, 4);
   const { svg, data } = utilChart(year);
   const done = data.filter(d => d.g && !d.live);
@@ -1744,9 +1740,10 @@ function vStock() {
   stockData(); stSyncBuy();
   const sub = S.ui.stSub || 'stock', st = stockData();
   const buyN = st.buy.length;
-  const head = `<div class="subtabs">${seg('stsub', { stock: '🧺 Запаси', buy: `🛒 Купити${buyN ? ' · ' + buyN : ''}`, recipes: '🍳 Рецепти' }, sub).replace('class="seg"', 'class="seg" onchange="St.sub(segVal(\'stsub\'))"')}</div>`;
+  const head = `<div class="subtabs">${seg('stsub', { stock: '🧺 Запаси', buy: `🛒 Купити${buyN ? ' · ' + buyN : ''}` }, sub).replace('class="seg"', 'class="seg" onchange="St.sub(segVal(\'stsub\'))"')}</div>`;
   if (sub === 'buy') return head + vStockBuy();
-  if (sub === 'recipes') return head + `<section class="tex tex-redcroc"><div class="card-h"><h2>🍳 Рецепти</h2></div><div class="empty">Рецепти з'являться наступним кроком: вставляєш текст рецепта, і додаток показує, що є вдома, а що докупити.</div></section>`;
+  if (sub === 'recipes') S.ui.stSub = 'stock';
+  if (false) return head + `<section class="tex tex-redcroc"><div class="card-h"><h2>🍳 Рецепти</h2></div><div class="empty">Рецепти з'являться наступним кроком: вставляєш текст рецепта, і додаток показує, що є вдома, а що докупити.</div></section>`;
   const q = (S.ui.stQ || '').trim();
   const fold = S.ui.stFold || {};
   let main;
@@ -1808,10 +1805,21 @@ let lastDay_ = today();
 setInterval(() => { if (today() !== lastDay_) { lastDay_ = today(); render(); } }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && today() !== lastDay_) { lastDay_ = today(); render(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
-if (!S.migrated && !S.budget.payments.length) { // одноразовий платіж, про який ми знаємо
-  if (today() <= '2026-11-30') S.budget.payments.push({ id: uid(), name: 'Навчання (останній платіж)', amount: 2465, date: '2026-11-30', cat: 'Навчання', envId: null, status: 'planned' });
+// Одноразово прибираємо цифри, які я колись вписав сам (оплати, комуналка), щоб Ліза заповнила все з нуля
+if (!S.ui._clean1) {
+  S.ui._clean1 = 1;
+  const b = S.budget, seeded = { 'Оренда': 9000, 'Комуналка': 1000, 'Інтернет': 300, 'Київстар': 200 };
+  const gone = new Set((b.recurring || []).filter(r => seeded[r.name] === r.amount).map(r => r.id));
+  b.recurring = (b.recurring || []).filter(r => !gone.has(r.id));
+  b.payments = (b.payments || []).filter(p => !(gone.has(p.recurringId) && p.status !== 'paid') && !(p.name === 'Навчання (останній платіж)' && p.amount === 2465 && p.status !== 'paid'));
+  if (b.utils) {
+    b.utils.history = (b.utils.history || []).filter(h => !((h.month === '2026-09' && h.total === 643.75) || (h.month === '2026-10' && h.total === 803.95)));
+    const bs = b.utils.base;
+    if (bs && bs.gas === 12897 && bs.el === 24946 && bs.water === 1523) b.utils.base = null;
+    if (!b.utils.base) b.utils.cur = { gas: '', el: '', water: '', date: today() };
+  }
+  persist();
 }
-if (S.migrated && !S.ui._oneoff) { S.ui._oneoff = 1; if (today() <= '2026-11-30' && !S.budget.payments.some(p => /навчан/i.test(p.name))) S.budget.payments.push({ id: uid(), name: 'Навчання (останній платіж)', amount: 2465, date: '2026-11-30', cat: 'Навчання', envId: null, status: 'planned' }); }
 nextQuote();
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { });
