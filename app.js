@@ -53,7 +53,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 26;
+const APP_VERSION = 27;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -728,7 +728,7 @@ window.Bd = {
   },
   savePay(id) {
     const b = B(); const name = val('p-name'), amount = num(val('p-amt')), date = val('p-date');
-    if (!name || !amount || !date) return toast('Заповни назву, суму й дату');
+    if (!name || !date) return toast('Заповни назву й дату');
     const d = { name, amount, date, cat: val('p-cat'), envId: val('f-env') || null };
     if (id) Object.assign(b.payments.find(x => x.id === id), d, { approx: false });
     else if (checked('p-rec')) { b.recurring.push({ id: uid(), name, amount, day: parseD(date).getDate(), cat: d.cat, envId: d.envId, approx: false, from: monthKey(date) }); ensureRecurring(); }
@@ -836,7 +836,7 @@ window.Set_ = {
   },
   saveRec(id) {
     const b = B(); const d = { name: val('r-name'), amount: num(val('r-amt')), day: Math.min(31, Math.max(1, parseInt(val('r-day')) || 1)), cat: val('r-cat'), envId: val('f-env') || null, approx: checked('r-approx') };
-    if (!d.name || !d.amount) return toast('Заповни назву й суму');
+    if (!d.name) return toast('Впиши назву');
     if (id) {
       const r = b.recurring.find(x => x.id === id); Object.assign(r, d);
       b.payments.filter(p => p.recurringId === id && p.status === 'planned' && p.date >= today()).forEach(p => { p.name = d.name; p.amount = d.amount; p.cat = d.cat; p.envId = d.envId; p.approx = d.approx; p.date = `${monthKey(p.date)}-${pad(Math.min(d.day, lastDay(monthKey(p.date))))}`; });
@@ -2306,7 +2306,7 @@ window.W = {
       <p class="tiny muted">Саму суму зарплати вносити не треба: вона вже на рахунках з попереднього кроку.</p>`;
     if (s === 2) {
       const rows = b.recurring.length ? b.recurring : ['Оренда', 'Комуналка', 'Інтернет', 'Київстар'].map(n => ({ id: '', name: n, amount: '', day: '', envId: '' }));
-      body = `<p class="small muted" style="margin-bottom:10px">Те, що платиш <b>щомісяця</b>. Порожні рядки не збережуться. Додати свої можна кнопкою нижче.</p>
+      body = `<p class="small muted" style="margin-bottom:10px">Те, що платиш <b>щомісяця</b>. Якщо суми ще не знаєш, лиши 0: впишеш, коли платитимеш. Рядок без назви не збережеться. Додати свої можна кнопкою нижче.</p>
         <div id="wz-rec">${rows.map(r => W._recRow(r)).join('')}</div>
         <button class="btn ghost sm" onclick="document.getElementById('wz-rec').insertAdjacentHTML('beforeend',W._recRow({name:'',amount:'',day:''}))">+ Ще платіж</button>
         <p class="tiny muted" style="margin-top:8px">Для комуналки впиши приблизну суму: її можна уточнювати щомісяця.</p>`;
@@ -2326,7 +2326,7 @@ window.W = {
       <div class="m-foot">${s > 0 ? `<button class="btn ghost" onclick="W.next(-1)">‹ Назад</button>` : `<button class="btn ghost" onclick="closeModal()">Пізніше</button>`}<button class="btn" onclick="W.next(1)">${s === WZ_STEPS.length - 1 ? 'Готово ✓' : 'Далі ›'}</button></div>`);
   },
   _recRow(r) {
-    return `<div class="wz-rec" data-id="${r.id || ''}"><input class="r-name" value="${esc(r.name || '')}" placeholder="Назва"><input class="r-amt" inputmode="decimal" value="${r.amount || ''}" placeholder="₴"><input class="r-day" inputmode="numeric" value="${r.day || ''}" placeholder="число">
+    return `<div class="wz-rec" data-id="${r.id || ''}"><input class="r-name" value="${esc(r.name || '')}" placeholder="Назва"><input class="r-amt" inputmode="decimal" value="${r.amount ?? ''}" placeholder="₴"><input class="r-day" inputmode="numeric" value="${r.day || ''}" placeholder="число">
       <select class="r-env"><option value="">конверт</option>${B().envelopes.map(e => `<option value="${e.id}" ${e.id === r.envId || (!r.envId && W._guessEnv(r.name) === e.id) ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select><button class="act x" onclick="this.parentNode.remove()">×</button></div>`;
   },
   _guessEnv(name) { const n = String(name || '').toLowerCase(); const f = re => (B().envelopes.find(e => re.test(e.name)) || {}).id; return /оренд/.test(n) ? f(/оренд/i) : /комунал/.test(n) ? f(/комунал/i) : /інтернет|київстар|зв'язок|телефон/.test(n) ? f(/інтернет|зв'язок/i) : ''; },
@@ -2339,7 +2339,7 @@ window.W = {
       const mk = monthKey(today()), keep = [];
       document.querySelectorAll('#wz-rec .wz-rec').forEach(row => {
         const name = row.querySelector('.r-name').value.trim(), amount = num(row.querySelector('.r-amt').value), day = Math.min(31, Math.max(1, parseInt(row.querySelector('.r-day').value) || 1)), envId = row.querySelector('.r-env').value || null;
-        if (!name || !amount) return;
+        if (!name) return;
         const old = b.recurring.find(r => r.id && r.id === row.dataset.id);
         const cat = /оренд/i.test(name) ? 'Оренда' : /комунал/i.test(name) ? 'Комунальні' : /інтернет/i.test(name) ? 'Інтернет' : /київстар|зв'язок|телефон/i.test(name) ? 'Київстар' : 'Інше';
         const r = old ? Object.assign(old, { name, amount, day, envId }) : { id: uid(), name, amount, day, cat, envId, approx: /комунал/i.test(name), from: mk };
