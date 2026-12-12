@@ -565,7 +565,7 @@ button.chip{cursor:pointer;padding:5px 11px;font-size:12.5px}
 @media(hover:hover){.kn-card:hover{transform:translateY(-4px) rotate(-.4deg)}}
 .kn-tv{position:relative;width:100%;filter:drop-shadow(0 8px 14px rgba(0,0,0,.45))}
 .kn-frame{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none;z-index:3}
-.kn-screen{position:absolute;overflow:hidden;border-radius:12% / 14%;background:#120a0c;z-index:1}
+.kn-screen{position:absolute;overflow:hidden;background:#120a0c;z-index:1}
 .kn-poster{position:absolute;inset:0;background-size:cover;background-position:center 25%}
 .kn-noposter{position:absolute;inset:0;display:grid;place-items:center;padding:8%;text-align:center;font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;color:#f4dfe3;font-size:clamp(13px,2.2vw,18px);background:radial-gradient(ellipse at 50% 45%,#4a1622,#160a0d 75%)}
 .kn-tv.big .kn-noposter{font-size:20px}

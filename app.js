@@ -53,7 +53,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 28;
+const APP_VERSION = 29;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -65,7 +65,7 @@ function defaultBudget() {
     txs: [],
     recurring: [],
     payments: [],
-    savings: [],
+    savings: [{ id: uid(), name: 'Фінансова подушка', target: 60000, saved: 0, cushion: true }],
     debts: [],
     monthStart: null,
     limits: { spontan: 2000 },
@@ -824,9 +824,9 @@ window.Set_ = {
     openModal(`<h3>🧹 Обнулити бюджет</h3><p class="small muted" style="margin-bottom:10px">Відміть, що обнулити. Перед цим додаток сам зробить копію (⚙ → Автоматичні копії), тож усе можна повернути.</p>
       ${row('acc', 'Рахунки', 'Готівка, Monobank, Приват, проїзний: 0')}
       ${row('env', 'Конверти «Відкладено»', 'Усі суми 0, назви конвертів лишаються')}
-      ${row('sav', 'Заощадження', 'Скільки зібрано і мета: 0, назви лишаються')}
+      ${row('sav', 'Заощадження', 'Скільки зібрано: 0. Назви й мети (наприклад, 60 000 на подушку) лишаються')}
       ${row('rec', 'Постійні платежі й неоплачені оплати', 'Суми 0, назви й дати лишаються. Уже оплачені не чіпаю')}
-      ${row('ut', 'Комуналка', 'Тарифи, показники й історія: порожньо')}
+      ${row('ut', 'Комуналка', 'Показники й історія: порожньо. Тарифи лишаються')}
       ${row('tx', 'Історія витрат і доходів', 'Видалити всі записи. Обережно: це вже твої записи', false)}
       <div class="m-foot"><button class="btn ghost" onclick="closeModal()">Скасувати</button><button class="btn danger" onclick="Set_.doWipe()">Обнулити</button></div>`, null, () => Set_.open());
   },
@@ -835,9 +835,9 @@ window.Set_ = {
     backup('перед обнуленням бюджету'); const undo = snapshot();
     if (on('acc')) Object.keys(b.accounts).forEach(k => b.accounts[k] = 0);
     if (on('env')) b.envelopes.forEach(e => { e.amount = 0; e.carry = 0; });
-    if (on('sav')) b.savings.forEach(s => { s.saved = 0; s.target = 0; });
+    if (on('sav')) b.savings.forEach(s => { s.saved = 0; });
     if (on('rec')) { b.recurring.forEach(r => r.amount = 0); b.payments.forEach(p => { if (p.status !== 'paid') p.amount = 0; }); }
-    if (on('ut')) { const u = utils(); Object.keys(u.tariffs).forEach(k => u.tariffs[k] = 0); u.base = null; u.history = []; u.cur = { gas: '', el: '', water: '', date: today() }; }
+    if (on('ut')) { const u = utils(); u.base = null; u.history = []; u.cur = { gas: '', el: '', water: '', date: today() }; }
     if (on('tx')) { b.txs = []; b.payments.forEach(p => { if (p.status === 'paid') { p.status = 'planned'; delete p.txId; delete p.paidAmount; } }); }
     b.wipeAsked = true; b.setupDone = false;
     closeAllModals(); commit(); toast('Обнулено 🧹 Тепер заповнюй сама', undo);
@@ -1195,10 +1195,11 @@ const f1 = x => Math.floor(r2(x) * 10) / 10; // вода в Олени — до 
 const fmt2 = x => r2(x).toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
 const UPARTS = { gas: ['Газ', 'gas'], gasDel: ['Доставка газу', 'gas'], el: ['Світло', 'el'], water: ['Водопостачання', 'water'], drain: ['Водовідведення', 'water'], waterFee: ['Абонплата за воду', 'water'] };
 const UGROUPS = { gas: ['🔥 Газ', '#7a1530'], el: ['⚡ Світло', '#e07a8e'], water: ['💧 Вода', '#c99a5b'] };
+const UT_DEFAULT = { gas: 7.95, gasDel: 97.5, el: 4.32, water: 45.52, drain: 35.48, waterFee: 26 };
 function utils() {
   const b = B();
   if (!b.utils) b.utils = {
-    tariffs: { gas: 0, gasDel: 0, el: 0, water: 0, drain: 0, waterFee: 0 },
+    tariffs: { ...UT_DEFAULT },
     base: null,
     cur: { gas: '', el: '', water: '', date: today() },
     history: [],
@@ -1323,7 +1324,7 @@ function utilChart(year) {
 }
 function vUtil() {
   if (!utils().base) return `<section class="card" style="max-width:560px"><div class="card-h"><h3>🧾 Комуналка</h3><button class="btn ghost sm" onclick="U.tariffs()">Тарифи</button></div>
-    ${Object.values(utils().tariffs).every(v => !v) ? '<p class="small" style="margin-bottom:10px">Спершу впиши свої <b>тарифи</b> (кнопка вгорі праворуч), потім показники.</p>' : ''}<p class="small" style="margin-bottom:10px">Щоб рахувати, впиши <b>стартові показники</b>: ті, від яких починається поточний місяць (за якими ти вже заплатила).</p>
+<p class="small" style="margin-bottom:10px">Щоб рахувати, впиши <b>стартові показники</b>: ті, від яких починається поточний місяць (за якими ти вже заплатила).</p>
     <button class="btn" onclick="U.editBase()">Вписати стартові показники</button></section>`;
   const u = utils(), year = S.ui.uYear || +today().slice(0, 4);
   const { svg, data } = utilChart(year);
@@ -1675,14 +1676,14 @@ const KN_COLORS = {
   powder: ['Пудра', 'sepia(.7) saturate(1.8) hue-rotate(-30deg) brightness(1.18)'],
   bw: ['Ч/б', 'grayscale(1) contrast(1.1)'],
 };
-const KN_TV = { brown: [1.5491, [8.14, 9.58, 66.06, 80.14]], beige: [1.5437, [5.82, 10.92, 72.17, 89.56]], black: [1.4734, [7.22, 9.87, 73.37, 82.03]] };
+const KN_TV = { brown: [1.539, [8.84, 10.63, 65.77, 79.36]], beige: [1.5333, [6.47, 11.83, 71.69, 88.49]], black: [1.4615, [7.92, 10.75, 73.06, 81.14]] };
 const knList = () => { if (!S.movies) S.movies = []; return S.movies; };
 const knGet = id => knList().find(m => m.id === id);
 const knYt = u => { const m = String(u || '').match(/(?:youtu\.be\/|v=|shorts\/|embed\/|live\/)([\w-]{11})/); return m ? m[1] : null; };
 
 function knTV(m, big) {
   const model = m.tv || KN_TYPES[m.type][2], [ar, s] = KN_TV[model];
-  const scr = `left:${s[0]}%;top:${s[1]}%;width:${s[2] - s[0]}%;height:${s[3] - s[1]}%`;
+  const scr = `left:${s[0] - .6}%;top:${s[1] - .8}%;width:${s[2] - s[0] + 1.2}%;height:${s[3] - s[1] + 1.6}%`;
   return `<div class="kn-tv ${big ? 'big' : ''}" style="aspect-ratio:${ar}">
     <div class="kn-screen" style="${scr}">${m.poster ? `<div class="kn-poster" style="background-image:url('${esc(m.poster)}')"></div>` : `<div class="kn-noposter"><span>${esc(m.title || '...')}</span></div>`}<div class="kn-lace"></div><div class="kn-glass"></div></div>
     <img class="kn-frame" src="tv/tv-${model}.webp" alt="" style="filter:${KN_COLORS[m.color || 'orig'][1]}" draggable="false"></div>`;
@@ -2329,7 +2330,7 @@ window.W = {
       <div class="field"><label>Остання зарплата прийшла</label><input type="date" id="wz-ms" value="${b.monthStart || ''}"></div></div>
       <p class="tiny muted">Саму суму зарплати вносити не треба: вона вже на рахунках з попереднього кроку.</p>`;
     if (s === 2) {
-      const rows = b.recurring.length ? b.recurring : ['Оренда', 'Комуналка', 'Інтернет', 'Київстар'].map(n => ({ id: '', name: n, amount: '', day: '', envId: '' }));
+      const rows = b.recurring.length ? b.recurring : [{ id: '', name: '', amount: '', day: '', envId: '' }];
       body = `<p class="small muted" style="margin-bottom:10px">Те, що платиш <b>щомісяця</b>. Якщо суми ще не знаєш, лиши 0: впишеш, коли платитимеш. Рядок без назви не збережеться. Додати свої можна кнопкою нижче.</p>
         <div id="wz-rec">${rows.map(r => W._recRow(r)).join('')}</div>
         <button class="btn ghost sm" onclick="document.getElementById('wz-rec').insertAdjacentHTML('beforeend',W._recRow({name:'',amount:'',day:''}))">+ Ще платіж</button>
@@ -2415,6 +2416,8 @@ if (!S.ui._clean1) {
   }
   persist();
 }
+{ const u = B().utils; if (u && u.tariffs && Object.values(u.tariffs).every(v => !v)) { u.tariffs = { ...UT_DEFAULT }; persist(); }
+  const cu = (B().savings || []).find(s => s.cushion || /подушк/i.test(s.name)); if (cu && !cu.target) { cu.target = 60000; persist(); } }
 try { const last = backups().slice(-1)[0]; if (!last || Date.now() - last.t > 20 * 3600e3) backup('щоденна'); } catch (e) { }
 purgeTrash();
 nextQuote();
