@@ -53,7 +53,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 29;
+const APP_VERSION = 30;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -129,8 +129,8 @@ function mergeById(b, l, r, coll) {
 /* ── резервні копії на цьому пристрої ── */
 const BK_KEY = 'bc_backups';
 function backups() { try { return JSON.parse(localStorage.getItem(BK_KEY)) || []; } catch (e) { return []; } }
-function backup(reason) {
-  let list = backups(); list.push({ t: Date.now(), reason, data: syncData() });
+function backup(reason, acct) {
+  let list = backups(); list.push({ t: Date.now(), reason, data: syncData(), ...(acct ? { acct } : {}) });
   list = list.slice(-12);
   while (list.length) { try { localStorage.setItem(BK_KEY, JSON.stringify(list)); break; } catch (e) { list.shift(); } }
 }
@@ -188,6 +188,12 @@ window.App = {
   isPristine: () => !S.tasks.length && !S.notes.length && !S.goals.length && !S.budget.txs.length && !(S.stock && S.stock.items.length) && Object.values(S.budget.accounts).every(v => !v),
   merge(b, l, r) { try { return stable(merge3(JSON.parse(b), JSON.parse(l), JSON.parse(r), null, null)); } catch (e) { console.warn('merge', e); return l; } },
   backup: r => backup(r),
+  switchAccount(email) {
+    if (!App.isPristine()) backup('дані акаунта ' + email, email);
+    const ui = S.ui; S = defaultState(); S.ui = ui; S.ui.carryAsk = 1;
+    try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { }
+    render();
+  },
   apply(str) {
     const d = safeJSON(str); if (!d || d.v !== 2) return;
     const ui = S.ui, upd = S.updated; S = d; S.ui = ui; S.updated = upd; S.cloudSynced = true;
@@ -812,6 +818,8 @@ window.Set_ = {
         <div class="row2"><div class="field"><label>Ліміт на спонтанне / міс, ₴</label><input id="s-lim" inputmode="decimal" value="${b.limits.spontan}"></div><div class="field"><label>Зарплата зазвичай приходить</label><input id="s-pay" inputmode="numeric" value="${b.payday}"></div></div>
         <button class="btn sm" onclick="W.open()">💸 Майстер налаштування</button> <button class="btn ghost sm" onclick="Set_.wipe()">🧹 Обнулити бюджет</button> <button class="btn ghost sm" onclick="Set_.recurring()">🔁 Постійні платежі (${b.recurring.length})</button>
         <button class="btn ghost sm" onclick="closeModal();Bd.env()">+ Новий конверт</button></div>
+      ${backups().some(b => b.acct) ? `<div class="card"><div class="card-h"><h3>📦 Дані з інших акаунтів</h3></div><p class="muted tiny" style="margin-bottom:6px">Коли ти входиш в інший Google-акаунт, дані попереднього зберігаються тут. Їх можна перенести в поточний.</p>
+        ${backups().map((b, i) => b.acct ? `<div class="pay"><div class="body"><div class="small"><b>${esc(b.acct)}</b></div><div class="tiny muted">задач ${((safeJSON(b.data) || {}).tasks || []).length} · ${new Date(b.t).getDate()} ${MONTHS_G[new Date(b.t).getMonth()]}</div></div><button class="btn sm" onclick="Set_.carry(${i})">Перенести сюди…</button></div>` : '').reverse().join('')}</div>` : ''}
       <div class="card"><div class="card-h"><h3>Автоматичні копії на цьому пристрої</h3></div><p class="muted tiny" style="margin-bottom:6px">Робляться самі щодня і перед кожною синхронізацією, яка щось замінює.</p>
         ${backups().slice().reverse().map((b, i, arr) => { const d = safeJSON(b.data) || {}; const dt = new Date(b.t); return `<div class="pay"><div class="body"><div class="small">${dt.getDate()} ${MONTHS_G[dt.getMonth()]}, ${pad(dt.getHours())}:${pad(dt.getMinutes())}</div><div class="tiny muted">${esc(b.reason)} · задач ${(d.tasks || []).length} · записів бюджету ${((d.budget || {}).txs || []).length} · запасів ${((d.stock || {}).items || []).length}</div></div><button class="btn ghost sm" onclick="Set_.restoreBk(${arr.length - 1 - i})">Відновити</button></div>`; }).join('') || '<div class="empty">Ще немає</div>'}</div>
       <div class="card"><div class="card-h"><h3>Резервна копія</h3></div><p class="muted tiny" style="margin-bottom:8px">Файл з усіма твоїми даними, про всяк випадок.</p>
@@ -867,6 +875,30 @@ window.Set_ = {
     ensureRecurring(); commit(); Set_.recurring();
   },
   delRec(id) { if (!confirm('Видалити постійний платіж? Майбутні неоплачені теж зникнуть.')) return; const b = B(); b.recurring = b.recurring.filter(r => r.id !== id); b.payments = b.payments.filter(p => !(p.recurringId === id && p.status !== 'paid' && p.date >= today())); commit(); Set_.recurring(); },
+  carry(i) {
+    const bk = backups()[i]; if (!bk) return; const d = safeJSON(bk.data) || {};
+    const st = d.stock || {}, n = { tasks: (d.tasks || []).length, goals: (d.goals || []).length, notes: (d.notes || []).length + (d.notebooks || []).filter(nbHasText).length, stock: (st.items || []).length + (st.recipes || []).length, movies: (d.movies || []).length };
+    const row = (k, t) => n[k] ? `<label class="wipe-row"><input type="checkbox" id="c-${k}" checked><span><b>${t}</b><div class="tiny muted">${n[k]}</div></span></label>` : '';
+    openModal(`<h3>📦 Перенести з акаунта</h3><p class="small muted" style="margin-bottom:10px">З <b>${esc(bk.acct || bk.reason)}</b> у той, де ти зараз${App._user ? ` (<b>${esc(App._user.email)}</b>)` : ''}. Нічого не стирається: я тільки <b>додаю</b> те, чого тут ще немає.</p>
+      ${row('tasks', 'Задачі')}${row('goals', 'Цілі')}${row('notes', 'Нотатки й зошити')}${row('stock', 'Запаси й рецепти')}${row('movies', 'Кіно')}
+      <p class="tiny muted" style="margin-top:8px">Бюджет не переношу, щоб гроші не задвоїлися.</p>
+      <div class="m-foot"><button class="btn ghost" onclick="closeModal()">Скасувати</button><button class="btn" onclick="Set_.doCarry(${i})">Перенести</button></div>`);
+  },
+  doCarry(i) {
+    const bk = backups()[i], d = safeJSON(bk.data) || {}, on = k => checked('c-' + k), undo = snapshot();
+    const add = (to, from) => { const have = new Set(to.map(x => x.id)); let c = 0; (from || []).forEach(x => { if (x && !have.has(x.id)) { to.push(x); c++; } }); return c; };
+    let c = 0;
+    if (on('tasks')) c += add(S.tasks, d.tasks);
+    if (on('goals')) c += add(S.goals, d.goals);
+    if (on('notes')) {
+      c += add(S.notes, d.notes);
+      const mine = notebooks();
+      (d.notebooks || []).filter(nbHasText).forEach(nb => { if (mine.some(x => x.id === nb.id)) return; const same = mine.find(x => x.name === nb.name); mine.push(same ? { ...nb, name: nb.name + ' (з ' + (bk.acct || 'іншого').split('@')[0] + ')' } : nb); c++; });
+    }
+    if (on('stock') && d.stock) { const st = stockData(); c += add(st.items, d.stock.items); c += add(st.recipes || (st.recipes = []), d.stock.recipes); (d.stock.folders || []).forEach(f => { if (!st.folders.some(x => x.id === f.id)) { const same = st.folders.find(x => x.name === f.name); if (same) st.items.forEach(it => { if (it.folder === f.id) it.folder = same.id; }); else st.folders.push(f); } }); }
+    if (on('movies')) c += add(knList(), d.movies);
+    S.ui.carryAsk = 0; closeAllModals(); commit(); toast(`Перенесла ${c} ${plural(c, 'запис', 'записи', 'записів')} 📦`, undo);
+  },
   restoreBk(i) {
     const b = backups()[i]; if (!b) return;
     if (!confirm('Повернути дані до цієї копії? Поточний стан теж збережеться як копія.')) return;
@@ -910,8 +942,10 @@ function render() {
   document.querySelectorAll('.tab,.bn').forEach(b => b.classList.toggle('active', b.dataset.v === v));
   applyTheme();
   const html = { today: vToday, goals: vGoals, tasks: vTasks, budget: vBudget, stock: vStock, notes: vNotes }[v]();
+  const ci = backups().map((b, i) => [b, i]).filter(([b]) => b.acct && (!App._user || b.acct !== App._user.email)).pop();
+  const carryB = S.ui.carryAsk && ci && App._user ? `<div class="login-banner"><span>📦 Знайшла дані з акаунта <b>${esc(ci[0].acct)}</b> (задач: ${((safeJSON(ci[0].data) || {}).tasks || []).length}). Перенести їх сюди?</span><button class="btn sm" onclick="Set_.carry(${ci[1]})">Перенести…</button><button class="btn ghost sm" onclick="S.ui.carryAsk=0;persist(false);render()">Не треба</button></div>` : '';
   const banner = App._authKnown && !App._user ? `<div class="login-banner"><span>⚠ Ти не увійшла: усе, що вносиш, зберігається <b>лише на цьому пристрої</b>.</span><button class="btn sm" onclick="Sync.signIn()">Увійти через Google</button></div>` : '';
-  const y = scrollY; $('#view').innerHTML = banner + html; scrollTo(0, y);
+  const y = scrollY; $('#view').innerHTML = carryB + banner + html; scrollTo(0, y);
   $('#fab').classList.toggle('hidden', v !== 'budget');
 }
 window.go = v => { S.ui.view = v; persist(false); render(); scrollTo(0, 0); };
@@ -1365,6 +1399,7 @@ function vUtil() {
 /* ═══════════════ ЗАПИСНИК ═══════════════ */
 const NB_COVERS = { leopard: 'Леопард', lace: 'Мереживо', snow: 'Білий леопард', zebra: 'Зебра', croc: 'Крокодил' };
 const NB_LINES = 18;
+const nbHasText = nb => (nb.pages || []).some(p => Array.isArray(p) ? p.some(x => x && String(x.t || '').trim()) : String(p || '').replace(/<[^>]*>/g, '').trim());
 function notebooks() {
   if (!S.notebooks) S.notebooks = [
     { id: uid(), name: 'Думки', cover: 'leopard', kind: 'text', pages: [''] },

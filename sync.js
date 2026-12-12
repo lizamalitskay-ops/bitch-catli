@@ -19,6 +19,9 @@ const db = getFirestore(app);
 const auth = getAuth(app);
 const OLD_DOC = doc(db, "users", "miy-prostir-user", "data", "main");
 const BASE_KEY = "bc_base_v2";   // останній стан, який точно збігався з хмарою
+const OWNER_KEY = "bc_owner";    // якому акаунту належать дані на цьому пристрої
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
 
 let user = null, unsub = null, pushTimer = null, pushing = false, again = false;
 let base = (() => { try { return localStorage.getItem(BASE_KEY); } catch (e) { return null; } })();
@@ -49,6 +52,14 @@ async function attach() {
   if (unsub) { unsub(); unsub = null; }
   if (!user) { status("Не увійшла", "warn"); return; }
   status("Синхронізую…", "busy");
+  // інший Google-акаунт на цьому пристрої: дані попереднього кладемо в копію і не змішуємо
+  const owner = lsGet(OWNER_KEY);
+  if (owner && owner !== user.uid) {
+    clearTimeout(pushTimer);
+    A().switchAccount(lsGet(OWNER_KEY + "_email") || "інший акаунт");
+    base = null; try { localStorage.removeItem(BASE_KEY); } catch (e) { }
+  }
+  lsSet(OWNER_KEY, user.uid); lsSet(OWNER_KEY + "_email", user.email || "");
   try {
     const snap = await getDoc(docRef());
     if (snap.exists()) handleRemote(snap.data().state, true);
@@ -82,6 +93,7 @@ async function pushNow() {
     const out = await runTransaction(db, async tx => {
       const snap = await tx.get(ref);
       const remote = snap.exists() ? snap.data().state : null;
+      if (remote && base === null) return { skip: remote };   // ще не бачили хмару цього акаунта — нічого не перезаписуємо
       let data = A().getData();
       if (remote && base !== null && remote !== base && remote !== data) {
         data = A().merge(base, data, remote);   // поки ми писали, інший пристрій теж щось змінив
@@ -90,6 +102,7 @@ async function pushNow() {
       tx.set(ref, { _ts: Date.now(), state: data });
       return data;
     });
+    if (out && out.skip) { handleRemote(out.skip, false); A().saved(); return; }
     setBase(out);
     A().saved();
   } catch (e) {
