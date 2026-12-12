@@ -53,7 +53,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 22;
+const APP_VERSION = 23;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -1680,7 +1680,7 @@ function stSyncBuy() {
   const st = stockData();
   st.items.forEach(it => {
     const has = st.buy.find(b => b.itemId === it.id);
-    if (stNeeds(it) && !has) st.buy.push({ id: uid(), itemId: it.id, name: it.name, folder: it.folder, qty: stShort(it) || 1, done: false, auto: true });
+    if (stNeeds(it) && !has) st.buy.push({ id: uid(), itemId: it.id, name: it.name, folder: it.folder, qty: Math.max(1, Math.ceil(stShort(it))), done: false, auto: true });
     if (!stNeeds(it) && has && has.auto && !has.done) st.buy = st.buy.filter(b => b !== has);
   });
 }
@@ -1839,16 +1839,16 @@ function stRow(it) {
 }
 function stMustHTML(limit) {
   const list = stMust(); const shown = limit ? list.slice(0, limit) : list;
-  return shown.map(it => `<div class="leo-item dl-item"><div style="flex:1;min-width:0"><span class="dl-when ${stStatus(it) === 'out' ? 'bad' : 'warn'}">${stStatus(it) === 'out' ? 'немає' : 'майже'}</span><div class="dl-t">${esc(it.name)}${stShort(it) ? ` · <b>бракує ${stShort(it)}</b>` : ''}</div><div class="tiny" style="opacity:.75">${esc((stFolder(it.folder) || {}).name || '')}${stQtyText(it) && +it.qty > 0 ? ' · є ' + stQtyText(it) : ''}</div></div>
+  return shown.map(it => `<div class="leo-item dl-item"><div style="flex:1;min-width:0"><span class="dl-when ${stStatus(it) === 'out' ? 'bad' : 'warn'}">${stStatus(it) === 'out' ? 'немає' : 'майже'}</span><div class="dl-t">${esc(it.name)}${stShort(it) ? ` · <b>бракує ${Math.ceil(stShort(it))}</b>` : ''}</div><div class="tiny" style="opacity:.75">${esc((stFolder(it.folder) || {}).name || '')}${stQtyText(it) && +it.qty > 0 ? ' · є ' + stQtyText(it) : ''}</div></div>
     <button class="act" title="Купила" onclick="St.quickBuy('${it.id}')">✓</button></div>`).join('') + (limit && list.length > limit ? `<div class="tiny" style="margin-top:6px;opacity:.85">…і ще ${list.length - limit}</div>` : '');
 }
 function vStock() {
   stockData(); stSyncBuy();
   const sub = S.ui.stSub || 'stock', st = stockData();
   const buyN = st.buy.length;
-  const head = `<div class="subtabs">${seg('stsub', { stock: '🧺 Запаси', buy: `🛒 Купити${buyN ? ' · ' + buyN : ''}` }, sub).replace('class="seg"', 'class="seg" onchange="St.sub(segVal(\'stsub\'))"')}</div>`;
+  const head = `<div class="subtabs">${seg('stsub', { stock: '🧺 Запаси', buy: `🛒 Купити${buyN ? ' · ' + buyN : ''}`, recipes: '🍳 Рецепти' }, sub).replace('class="seg"', 'class="seg" onchange="St.sub(segVal(\'stsub\'))"')}</div>`;
   if (sub === 'buy') return head + vStockBuy();
-  if (sub === 'recipes') S.ui.stSub = 'stock';
+  if (sub === 'recipes') return head + vRecipes();
   if (false) return head + `<section class="tex tex-redcroc"><div class="card-h"><h2>🍳 Рецепти</h2></div><div class="empty">Рецепти з'являться наступним кроком: вставляєш текст рецепта, і додаток показує, що є вдома, а що докупити.</div></section>`;
   const q = (S.ui.stQ || '').trim();
   const fold = S.ui.stFold || {};
@@ -1903,6 +1903,236 @@ function vStockBuy() {
       ${st.buy.length ? `<div class="toolbar" style="margin-top:12px"><span class="muted small" style="flex:1">Відміть, що поклала в кошик, і натисни «Купила».</span><button class="btn" onclick="St.bought()">✓ Купила${nDone ? ' (' + nDone + ')' : ''}</button></div>` : ''}
     </section></div>
     <aside class="st-side"><section class="tex tex-leopard"><div class="card-h"><h2>⚠ Обов'язково докупити</h2></div>${stMustHTML() || '<div class="empty">Усього вистачає 🐆</div>'}</section></aside></div>`;
+}
+
+/* ═══════════════ РЕЦЕПТИ ═══════════════ */
+const RC_TAGS = ['Сніданок', 'Обід', 'Вечеря', 'Суп', "М'ясне", 'Гарнір', 'Салат', 'Десерт', 'Випічка', 'Фастфуд', 'Перекус', 'Напій'];
+// одиниці: множник до базової (г / мл / шт)
+const RC_UNITS = [
+  [/^(кг|кілограм\S*)$/, 1000, 'г'], [/^(г|гр|грам\S*)$/, 1, 'г'],
+  [/^(л|літр\S*)$/, 1000, 'мл'], [/^(мл|мілілітр\S*)$/, 1, 'мл'],
+  [/^(ст\.?\s?л\.?|ст\.л|столов\S*)$/, 15, 'мл'], [/^(ч\.?\s?л\.?|ч\.л|чайн\S*)$/, 5, 'мл'],
+  [/^(склянк\S*|стакан\S*|скл\.?)$/, 250, 'мл'],
+  [/^(шт\.?|штук\S*|зубчик\S*|зуб\.?|пучок|пучк\S*|банк\S*|пачк\S*|упаковк\S*|головк\S*|лист\S*|скибк\S*|шматоч\S*)$/, 1, 'шт'],
+  [/^(щіпк\S*|дрібк\S*)$/, 0, 'щіпка'],
+];
+const RC_UNIT_LIST = ['г', 'кг', 'мл', 'л', 'шт', 'ст. л.', 'ч. л.', 'склянка', 'щіпка', 'за смаком'];
+const RC_ALIAS = { 'солі': 'сіль', 'яєць': 'яйця', 'яйце': 'яйця', 'яйця': 'яйця', 'цибулі': 'цибуля', 'олії': 'олія', 'води': 'вода', 'вершків': 'вершки', 'спецій': 'спеції' };
+function rcUnit(u) {
+  const s = String(u || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  if (s === 'ст. л.' || s === 'ст.л.' || s === 'ст л') return [15, 'мл', 'ст. л.'];
+  if (s === 'ч. л.' || s === 'ч.л.' || s === 'ч л') return [5, 'мл', 'ч. л.'];
+  for (const [re, k, base] of RC_UNITS) if (re.test(s)) return [k, base, s];
+  return null;
+}
+const rcNum = s => { s = String(s).replace(',', '.').trim(); if (/^\d+\s*\/\s*\d+$/.test(s)) { const [a, b] = s.split('/').map(Number); return a / b; } if (s === '½') return .5; if (s === '¼') return .25; const m = s.match(/^(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?$/); return m ? (m[2] ? (+m[1] + +m[2]) / 2 : +m[1]) : NaN; };
+
+// розбір вставленого тексту рецепта
+function rcParse(text) {
+  const lines = String(text).split(/\r?\n/).map(l => l.replace(/^[\s•\-–—*·▪●◦✓✔☐]+/, '').trim());
+  const out = { title: '', portions: null, time: '', ingredients: [], steps: [] };
+  let section = null;
+  const numRe = '(\\d+(?:[.,]\\d+)?(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?|\\d+\\s*/\\s*\\d+|½|¼)';
+  const unitRe = '(кг|кілограм\\S*|г|гр|грам\\S*|л|літр\\S*|мл|ст\\.?\\s?л\\.?|ч\\.?\\s?л\\.?|столов\\S*\\s+лож\\S*|чайн\\S*\\s+лож\\S*|склянк\\S*|стакан\\S*|шт\\.?|штук\\S*|зубчик\\S*|пучок|пучк\\S*|банк\\S*|пачк\\S*|упаковк\\S*|щіпк\\S*|головк\\S*|скибк\\S*)';
+  for (let raw of lines) {
+    if (!raw) continue;
+    const low = raw.toLowerCase();
+    if (/^(інгредієнти|склад|продукти|що потрібно|вам знадобиться)(?=[\s:.!]|$)/.test(low)) { section = 'ing'; continue; }
+    if (/^(приготування|спосіб приготування|як готувати|рецепт приготування|кроки|інструкція)(?=[\s:.!]|$)/.test(low)) { section = 'steps'; continue; }
+    const port = low.match(/(?:на|порцій|порції|порція|кількість порцій)\s*[:\-–]?\s*(\d+)\s*(?:порц\S*)?|(\d+)\s*порц/);
+    if (port && raw.length < 40) { out.portions = +(port[1] || port[2]); continue; }
+    const tm = low.match(/(?:час(?: приготування)?\s*[:\-–]?\s*)?(\d+\s*(?:год\S*|хв\S*)(?:\s*\d+\s*хв\S*)?)/);
+    if (tm && raw.length < 40 && /час|хв|год/.test(low) && !/\d+\s*(г|мл|кг)\b/.test(low)) { out.time = tm[1]; continue; }
+    // «200 г борошна» / «2 яйця» / «1 ст. л. цукру»
+    let m = raw.match(new RegExp('^' + numRe + '\\s*' + unitRe + '?\\.?\\s+(.+)$', 'i'));
+    // «борошно — 200 г» / «борошно 200г» / «Молоко: 300 мл»
+    let m2 = !m && raw.match(new RegExp('^(.+?)\\s*[:\\-–—]?\\s*' + numRe + '\\s*' + unitRe + '?\\.?\\s*$', 'i'));
+    const taste = raw.match(/^(.+?)\s*[:\-–—]?\s*(за смаком|по смаку|до смаку|трохи|щіпка)\.?$/i);
+    const isStep = /^\d+[.)]\s+\S/.test(raw) && raw.length > 25 || section === 'steps' || raw.length > 90;
+    if (!isStep && (m || m2 || (taste && raw.length < 50)) && section !== 'steps') {
+      let amount, unit, name;
+      if (m) { amount = rcNum(m[1]); unit = m[2] || ''; name = m[3]; }
+      else if (m2) { name = m2[1]; amount = rcNum(m2[2]); unit = m2[3] || ''; }
+      else { name = taste[1]; amount = null; unit = 'за смаком'; }
+      name = name.replace(/[,;.]+$/, '').replace(/\s*\(.*?\)\s*/g, ' ').trim();
+      if (/столов/.test(unit)) unit = 'ст. л.'; if (/чайн/.test(unit)) unit = 'ч. л.';
+      if (!unit && /^(яй|зубч|цибулин|морквин|картоплин|помідор|огір|лимон|апельсин|банан|яблук|авокадо)/i.test(name)) unit = 'шт';
+      out.ingredients.push({ id: uid(), name, amount: isNaN(amount) ? null : amount, unit: unit || 'шт', itemId: null });
+      continue;
+    }
+    if (!out.title && !section && raw.length < 70 && !/^\d/.test(raw)) { out.title = raw.replace(/[:.]+$/, ''); continue; }
+    if (section === 'ing' && raw.length < 60) { out.ingredients.push({ id: uid(), name: raw.replace(/[,;.]+$/, ''), amount: null, unit: 'за смаком', itemId: null }); continue; }
+    out.steps.push(raw.replace(/^\d+[.)]\s*/, ''));
+  }
+  out.ingredients.forEach(ing => { const it = rcMatch(ing.name); if (it) ing.itemId = it.id; });
+  return out;
+}
+// пошук продукту в запасах за назвою (з урахуванням відмінків)
+function rcWord(s) { const w = stNorm(s).split(' ').filter(x => x.length > 1); return w; }
+function rcMatch(name) {
+  const iw = rcWord(name); if (!iw.length) return null;
+  const first = RC_ALIAS[iw[0]] || iw[0];
+  let best = null, bestScore = 0;
+  stockData().items.forEach(it => {
+    const sw = rcWord(it.name); if (!sw.length) return;
+    sw.forEach((w0, wi) => {
+      const w = RC_ALIAS[w0] || w0;
+      let p = 0; while (p < w.length && p < first.length && w[p] === first[p]) p++;
+      const short = Math.min(w.length, first.length);
+      if (p >= 3 && p >= short * .6) { const sc = p / Math.max(w.length, first.length) + (wi === 0 ? .2 : 0) + (iw[1] && sw.includes(iw[1]) ? .3 : 0); if (sc > bestScore) { bestScore = sc; best = it; } }
+    });
+  });
+  return best;
+}
+// кількість у базових одиницях
+function rcNeed(ing, k) {
+  if (ing.amount == null || ing.unit === 'за смаком') return null;
+  const u = rcUnit(ing.unit); if (!u) return { v: ing.amount * k, u: ing.unit };
+  if (u[1] === 'щіпка') return null;
+  return { v: ing.amount * u[0] * k, u: u[1] };
+}
+function rcHave(it) {
+  if (it.qty == null || it.qty === '') return null;
+  const q = +it.qty, unit = String(it.unit || 'шт').toLowerCase();
+  const per = rcUnit(unit);
+  if (it.size) return { v: q * +it.size, u: it.sizeUnit || 'г', per: +it.size, minV: it.min != null && it.min !== '' ? +it.min * +it.size : 0 };
+  if (per && per[1] !== 'шт') return { v: q * per[0], u: per[1], per: per[0], minV: it.min != null && it.min !== '' ? +it.min * per[0] : 0 };
+  return { v: q, u: 'шт', per: 1, minV: it.min != null && it.min !== '' ? +it.min : 0 };
+}
+const rcFmt = (v, u) => `${Math.round(v * 10) / 10 % 1 ? (Math.round(v * 10) / 10).toFixed(1) : Math.round(v)} ${u}`;
+// аналіз одного інгредієнта: ok / below (впаде нижче запасу) / short / unknown
+function rcAnalyze(ing, k) {
+  const it = ing.itemId && stItem(ing.itemId);
+  const need = rcNeed(ing, k);
+  if (!it) return { st: 'unknown', text: 'немає в запасах' };
+  const s = stStatus(it), have = rcHave(it);
+  if (!need) return s === 'out' ? { st: 'short', text: 'закінчилось', buy: 1 } : { st: 'ok', text: 'є' };
+  if (!have) return s === 'ok' ? { st: 'ok', text: 'є (кількість не рахуєш)' } : s === 'low' ? { st: 'below', text: 'майже закінчилось', buy: 1 } : { st: 'short', text: 'немає', buy: 1 };
+  if (have.u !== need.u && !(have.u === 'г' && need.u === 'мл') && !(have.u === 'мл' && need.u === 'г')) return { st: 'below', text: `є ${rcFmt(have.v, have.u)}, звір сама` };
+  const after = have.v - need.v;
+  if (after >= have.minV) return { st: 'ok', text: `є ${rcFmt(have.v, have.u)}, лишиться ${rcFmt(after, have.u)}` };
+  const lack = need.v + have.minV - have.v;
+  const packs = have.per > 1 ? Math.ceil(lack / have.per) : Math.ceil(lack);
+  if (after >= 0) return { st: 'below', text: `вистачить, але лишиться ${rcFmt(after, have.u)} (менше запасу)`, buy: packs };
+  return { st: 'short', text: `є ${rcFmt(have.v, have.u)}, треба ${rcFmt(need.v, need.u)}`, buy: packs };
+}
+const RC_ST = { ok: ['✅', 'Є'], below: ['⚠', 'Впаде нижче запасу'], short: ['❌', 'Треба докупити'], unknown: ['❓', 'Не знайшла в запасах'] };
+const rcList = () => { const st = stockData(); if (!st.recipes) st.recipes = []; return st.recipes; };
+const rcGet = id => rcList().find(r => r.id === id);
+function rcSummary(r) { const k = 1; const res = r.ingredients.map(i => rcAnalyze(i, k).st); const bad = res.filter(x => x === 'short').length, warn = res.filter(x => x === 'below' || x === 'unknown').length; return { bad, warn }; }
+
+window.Rc = {
+  filter(t) { S.ui.rcTag = S.ui.rcTag === t ? null : t; persist(false); render(); },
+  newOne() {
+    openModal(`<h3>🍳 Новий рецепт</h3><p class="small muted" style="margin-bottom:8px">Встав текст рецепта як є: з сайту, інстаграму чи від мами. Я розберу інгредієнти, а ти перевіриш.</p>
+      <div class="field"><textarea id="rc-paste" rows="12" autofocus placeholder="Сирники&#10;На 4 порції&#10;Інгредієнти:&#10;Сир кисломолочний — 500 г&#10;2 яйця&#10;3 ст. л. борошна&#10;Цукор за смаком&#10;Приготування:&#10;1. Змішати сир з яйцями…"></textarea></div>
+      <div class="m-foot"><button class="btn ghost" onclick="Rc.edit(null,{title:'',ingredients:[],steps:[],portions:2})">Заповнити вручну</button><button class="btn" onclick="Rc.parse()">Розібрати ›</button></div>`);
+  },
+  parse() {
+    const t = val('rc-paste'); if (!t) return toast('Встав текст рецепта');
+    const p = rcParse(t); p.text = t;
+    Rc.edit(null, { title: p.title, portions: p.portions || 2, time: p.time, ingredients: p.ingredients, steps: p.steps, text: t });
+    toast(`Знайшла ${p.ingredients.length} ${plural(p.ingredients.length, 'інгредієнт', 'інгредієнти', 'інгредієнтів')}. Перевір і збережи`);
+  },
+  edit(id, draft) {
+    const r = id ? JSON.parse(JSON.stringify(rcGet(id))) : { tags: [], photo: null, fav: false, cooked: [], ...draft };
+    Rc._d = r; Rc._id = id;
+    const items = stockData().items.slice().sort((a, b) => a.name.localeCompare(b.name, 'uk'));
+    const ingRow = (ing, i) => `<div class="rc-ing" data-i="${i}"><input class="ri-amt" inputmode="decimal" value="${ing.amount ?? ''}" placeholder="к-сть"><select class="ri-unit">${opts(RC_UNIT_LIST.includes(ing.unit) ? RC_UNIT_LIST : [ing.unit, ...RC_UNIT_LIST], ing.unit)}</select><input class="ri-name" value="${esc(ing.name)}" placeholder="продукт">
+      <select class="ri-item" title="Зв'язок із запасами"><option value="">❓ не з запасів</option>${items.map(it => `<option value="${it.id}" ${it.id === ing.itemId ? 'selected' : ''}>🧺 ${esc(it.name)}</option>`).join('')}</select><button class="act x" onclick="this.parentNode.remove()">×</button></div>`;
+    openModal(`<h3>${id ? '✎ Рецепт' : '🍳 Перевір рецепт'}</h3>
+      <div class="rc-photo-edit">${r.photo ? `<img src="${r.photo}" alt="">` : '<div class="rc-ph">📷</div>'}<div><label class="btn ghost sm">Фото<input type="file" accept="image/*" class="hidden" onchange="Rc.photo(this.files[0])"></label> ${r.photo ? `<button class="btn ghost sm" onclick="Rc._d.photo=null;Rc._refresh()">Прибрати</button>` : ''}<div class="tiny muted" style="margin-top:4px">або встав картинку з буфера (Ctrl+V)</div></div></div>
+      <div class="field"><label>Назва</label><input id="rc-title" value="${esc(r.title || '')}"></div>
+      <div class="row2"><div class="field"><label>Порцій в оригіналі</label><input id="rc-port" inputmode="numeric" value="${r.portions || 2}"></div><div class="field"><label>Час</label><input id="rc-time" value="${esc(r.time || '')}" placeholder="30 хв"></div></div>
+      <div class="field"><label>Що це</label><div class="rc-tags" id="rc-tags">${RC_TAGS.map(t => `<button type="button" class="chip ${r.tags.includes(t) ? 'on' : ''}" onclick="this.classList.toggle('on')">${t}</button>`).join('')}</div></div>
+      <div class="field"><label>Інгредієнти · поруч зв'язок із запасами</label><div id="rc-ings">${r.ingredients.map(ingRow).join('')}</div>
+        <button class="btn ghost sm" onclick="document.getElementById('rc-ings').insertAdjacentHTML('beforeend',Rc._row())">+ Інгредієнт</button></div>
+      <div class="field"><label>Спосіб приготування</label><textarea id="rc-steps" rows="6">${esc((r.steps || []).join('\n'))}</textarea></div>
+      <div class="m-foot">${id ? `<button class="btn danger" onclick="Rc.del('${id}')">Видалити</button>` : ''}<button class="btn ghost" onclick="closeModal()">Скасувати</button><button class="btn" onclick="Rc.save()">Зберегти</button></div>`,
+      o => { o.querySelector('.modal').classList.add('wide'); o.addEventListener('paste', e => { const f = [...(e.clipboardData || {}).files || []].find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); Rc.photo(f); } }); }, id ? () => Rc.view(id) : null);
+    Rc._row = () => ingRow({ name: '', amount: '', unit: 'г', itemId: '' }, 0);
+  },
+  _collect() {
+    const r = Rc._d;
+    r.title = val('rc-title') || 'Без назви'; r.portions = Math.max(1, parseInt(val('rc-port')) || 2); r.time = val('rc-time');
+    r.tags = [...document.querySelectorAll('#rc-tags .chip.on')].map(b => b.textContent);
+    r.ingredients = [...document.querySelectorAll('#rc-ings .rc-ing')].map(row => { const a = row.querySelector('.ri-amt').value.trim(); return { id: uid(), name: row.querySelector('.ri-name').value.trim(), amount: a === '' ? null : rcNum(a), unit: row.querySelector('.ri-unit').value, itemId: row.querySelector('.ri-item').value || null }; }).filter(x => x.name);
+    r.steps = val('rc-steps').split('\n').map(s => s.trim()).filter(Boolean);
+  },
+  _refresh() { Rc._collect(); const id = Rc._id; const d = Rc._d; Rc.edit(null, d); Rc._id = id; },
+  photo(f) {
+    if (!f) return; const rd = new FileReader();
+    rd.onload = () => { const img = new Image(); img.onload = () => { const max = 420, k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); Rc._collect(); Rc._d.photo = c.toDataURL('image/jpeg', .62); const id = Rc._id; Rc.edit(null, Rc._d); Rc._id = id; }; img.src = rd.result; };
+    rd.readAsDataURL(f);
+  },
+  save() {
+    Rc._collect(); const r = Rc._d;
+    if (Rc._id) { const i = rcList().findIndex(x => x.id === Rc._id); rcList()[i] = { ...r, id: Rc._id }; }
+    else rcList().unshift({ ...r, id: uid(), created: today(), cooked: [], fav: false });
+    const id = Rc._id || rcList()[0].id; closeAllModals(); commit(); Rc.view(id);
+  },
+  del(id) { if (!confirm('Видалити рецепт?')) return; const st = stockData(); st.recipes = rcList().filter(r => r.id !== id); closeAllModals(); commit(); toast('Рецепт видалено'); },
+  fav(id) { const r = rcGet(id); r.fav = !r.fav; commit(); Rc.view(id); },
+  view(id, k) {
+    const r = rcGet(id); if (!r) return;
+    const portions = k ? Math.round(k * r.portions * 100) / 100 : (S.ui.rcPort && S.ui.rcPort[id]) || r.portions;
+    const kk = portions / r.portions; Rc._k = kk; Rc._vid = id;
+    const rows = r.ingredients.map(ing => ({ ing, a: rcAnalyze(ing, kk) }));
+    const nb = rows.filter(x => x.a.st === 'short').length, nw = rows.filter(x => x.a.st === 'below' || x.a.st === 'unknown').length;
+    openModal(`<div class="rc-view">
+      ${r.photo ? `<img class="rc-hero" src="${r.photo}" alt="">` : ''}
+      <div class="card-h"><h3 style="margin:0">${esc(r.title)}</h3><button class="act" title="Улюблений" onclick="Rc.fav('${id}')" style="font-size:20px">${r.fav ? '⭐' : '☆'}</button></div>
+      <div class="rc-meta">${r.tags.map(t => `<span class="chip">${t}</span>`).join('')}${r.time ? `<span class="chip">⏱ ${esc(r.time)}</span>` : ''}${r.cooked.length ? `<span class="chip ok">готувала ${r.cooked.length} ${plural(r.cooked.length, 'раз', 'рази', 'разів')}</span>` : ''}</div>
+      <div class="rc-port"><span>Порцій:</span><button class="act" onclick="Rc.port('${id}',-1)">−</button><b>${portions}</b><button class="act" onclick="Rc.port('${id}',1)">+</button><span class="tiny muted">в оригіналі ${r.portions}</span></div>
+      <div class="rc-verdict ${nb ? 'bad' : nw ? 'warn' : 'ok'}">${nb ? `❌ Бракує ${nb} ${plural(nb, 'продукту', 'продуктів', 'продуктів')}` : nw ? '⚠ Майже все є, але глянь на позначки' : '✅ Усе є вдома, можна готувати'}</div>
+      <div class="rc-ings">${rows.map(({ ing, a }, i) => { const need = rcNeed(ing, kk); const it = ing.itemId && stItem(ing.itemId);
+        return `<label class="rc-row st-${a.st}"><input type="checkbox" class="rc-buy" data-i="${i}" ${a.st === 'short' ? 'checked' : ''} ${a.st === 'ok' ? 'disabled' : ''}><span class="rc-ic">${RC_ST[a.st][0]}</span>
+          <span class="body"><b>${esc(ing.name)}</b> <span class="muted small">${!need ? esc(ing.unit) : (rcUnit(ing.unit) && ![1, 1000].includes(rcUnit(ing.unit)[0])) ? `${Math.round(ing.amount * kk * 100) / 100} ${esc(ing.unit)} (≈${rcFmt(need.v, need.u === 'мл' ? 'г/мл' : need.u)})` : rcFmt(need.v, need.u)}</span>
+          <div class="tiny muted">${it ? '🧺 ' + esc(it.name) + ' · ' : ''}${a.text}${a.buy ? ` · купити ${a.buy} ${esc(it ? it.unit || 'шт' : 'шт')}` : ''}</div></span></label>`; }).join('')}</div>
+      <p class="tiny muted" style="margin:6px 0">Відміть, що хочеш купити. Кількість рахується так, щоб вистачило і на рецепт, і на твій мінімум запасу.</p>
+      <div class="toolbar"><button class="btn ghost sm" onclick="Rc.toBuy('${id}')">🛒 Додати відмічене в «Купити»</button><button class="btn sm" onclick="Rc.cook('${id}')">🍳 Приготувала</button></div>
+      ${r.steps.length ? `<h3 style="margin-top:16px;font-size:1.15rem">Як готувати</h3><ol class="rc-steps">${r.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
+      <div class="m-foot"><button class="btn ghost" onclick="Rc.edit('${id}')">✎ Змінити</button><button class="btn" onclick="closeModal()">Закрити</button></div></div>`, o => o.querySelector('.modal').classList.add('wide'));
+  },
+  port(id, d) { const r = rcGet(id); S.ui.rcPort = S.ui.rcPort || {}; const cur = S.ui.rcPort[id] || r.portions; S.ui.rcPort[id] = Math.max(1, cur + d); persist(false); Rc.view(id); },
+  toBuy(id) {
+    const r = rcGet(id), st = stockData(), kk = Rc._k || 1, food = st.folders.find(f => /їж/i.test(f.name)) || st.folders[0];
+    let n = 0;
+    document.querySelectorAll('.rc-buy:checked').forEach(cb => {
+      const ing = r.ingredients[+cb.dataset.i], a = rcAnalyze(ing, kk), it = ing.itemId && stItem(ing.itemId);
+      const ex = st.buy.find(b => it ? b.itemId === it.id : stNorm(b.name) === stNorm(ing.name));
+      const qty = a.buy || 1;
+      if (ex) ex.qty = Math.max(+ex.qty || 1, qty); else st.buy.push({ id: uid(), itemId: it ? it.id : null, name: it ? it.name : ing.name, folder: it ? it.folder : food.id, qty, done: false, recipe: r.title });
+      n++;
+    });
+    if (!n) return toast('Нічого не відмічено');
+    commit(); toast(`Додала ${n} в «Купити» 🛒`); Rc.view(id);
+  },
+  cook(id) {
+    const r = rcGet(id), kk = Rc._k || 1;
+    const used = r.ingredients.map(ing => { const it = ing.itemId && stItem(ing.itemId), need = rcNeed(ing, kk), have = it && rcHave(it); return { ing, it, need, have }; }).filter(x => x.it && x.need && x.have);
+    if (!confirm(`Відмітити «${r.title}» як приготоване?${used.length ? '\nІз запасів відніметься:\n' + used.map(x => `• ${x.it.name}: ${rcFmt(x.need.v, x.need.u)}`).join('\n') : ''}`)) return;
+    const undo = snapshot();
+    used.forEach(x => { x.it.qty = Math.max(0, Math.round((+x.it.qty - x.need.v / x.have.per) * 100) / 100); });
+    r.cooked.push(today()); stSyncBuy(); commit();
+    const low = used.filter(x => stNeeds(x.it)).map(x => x.it.name);
+    toast(low.length ? `Смачного! 🍳 Тепер треба докупити: ${low.join(', ')}` : 'Смачного! 🍳 Запаси оновлено', undo);
+    Rc.view(id);
+  },
+};
+function vRecipes() {
+  const all = rcList(), tag = S.ui.rcTag, q = (S.ui.rcQ || '').toLowerCase();
+  let list = all.filter(r => (!tag || (tag === '⭐' ? r.fav : tag === '🔥' ? r.cooked.length : r.tags.includes(tag))) && (!q || r.title.toLowerCase().includes(q) || r.ingredients.some(i => i.name.toLowerCase().includes(q))));
+  if (tag === '🔥') list = list.slice().sort((a, b) => b.cooked.length - a.cooked.length);
+  const usedTags = RC_TAGS.filter(t => all.some(r => r.tags.includes(t)));
+  return `<div class="toolbar"><input placeholder="🔍 Назва або інгредієнт…" value="${esc(S.ui.rcQ || '')}" oninput="S.ui.rcQ=this.value;render();const s=document.querySelector('#view .toolbar input');s.focus();s.setSelectionRange(s.value.length,s.value.length)"><button class="btn" onclick="Rc.newOne()">+ Рецепт</button></div>
+    <div class="rc-filter">${['⭐', '🔥', ...usedTags].map(t => `<button class="chip ${tag === t ? 'on' : ''}" onclick="Rc.filter('${t}')">${t === '⭐' ? '⭐ Улюблені' : t === '🔥' ? '🔥 Найчастіше готую' : t}</button>`).join('')}</div>
+    <div class="rc-grid">${list.map(r => { const s = rcSummary(r); return `<button class="rc-card" onclick="Rc.view('${r.id}')">
+      <div class="rc-img" ${r.photo ? `style="background-image:url(${r.photo})"` : ''}>${r.photo ? '' : '🍳'}${r.fav ? '<span class="rc-fav">⭐</span>' : ''}</div>
+      <div class="rc-body"><b>${esc(r.title)}</b><div class="tiny muted">${[r.time && '⏱ ' + esc(r.time), r.portions + ' ' + plural(r.portions, 'порція', 'порції', 'порцій'), r.cooked.length && `готувала ${r.cooked.length}×`].filter(Boolean).join(' · ')}</div>
+        <div class="rc-badge ${s.bad ? 'bad' : s.warn ? 'warn' : 'ok'}">${s.bad ? `❌ бракує ${s.bad}` : s.warn ? '⚠ майже все є' : '✅ усе є'}</div></div></button>`; }).join('')}
+      ${!all.length ? `<div class="tex tex-redcroc" style="grid-column:1/-1"><div class="empty">Тут буде твій архів рецептів. Натисни «+ Рецепт» і встав текст: я покажу, що з продуктів є вдома, а що докупити.</div></div>` : !list.length ? '<div class="empty">Нічого не знайдено</div>' : ''}</div>`;
 }
 
 /* ═══════════════ МАЙСТЕР «ПОЧАТИ БЮДЖЕТ» ═══════════════ */
