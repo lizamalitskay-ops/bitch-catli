@@ -595,3 +595,6 @@ button.chip{cursor:pointer;padding:5px 11px;font-size:12.5px}
 .kn-rate button.lit{background:color-mix(in srgb,#f3c15a 35%,var(--surface2))}.kn-rate button.on{background:#f3c15a;color:#2a1208}
 .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
 .row-btn{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row-btn input{flex:1;min-width:150px}
+
+.wipe-row{display:flex;gap:10px;align-items:flex-start;padding:9px 4px;border-top:1px solid var(--line);cursor:pointer}.wipe-row input{margin-top:4px}
+.wipe-ask{border:1px dashed var(--accent);margin-bottom:14px}

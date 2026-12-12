@@ -53,7 +53,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 27;
+const APP_VERSION = 28;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -65,7 +65,7 @@ function defaultBudget() {
     txs: [],
     recurring: [],
     payments: [],
-    savings: [{ id: uid(), name: 'Фінансова подушка', target: 60000, saved: 0, cushion: true }],
+    savings: [],
     debts: [],
     monthStart: null,
     limits: { spontan: 2000 },
@@ -810,7 +810,7 @@ window.Set_ = {
         ${u ? `<p class="small">Увійшла як <b>${esc(u.email)}</b></p><button class="btn ghost sm" style="margin-top:8px" onclick="Sync.signOut()">Вийти</button>` : `<p class="small muted">Увійди через Google, щоб дані були захищені й однакові на всіх пристроях.</p><button class="btn sm" style="margin-top:8px" onclick="Sync.signIn()">Увійти через Google</button>`}</div>
       <div class="card"><div class="card-h"><h3>Бюджет</h3></div>
         <div class="row2"><div class="field"><label>Ліміт на спонтанне / міс, ₴</label><input id="s-lim" inputmode="decimal" value="${b.limits.spontan}"></div><div class="field"><label>Зарплата зазвичай приходить</label><input id="s-pay" inputmode="numeric" value="${b.payday}"></div></div>
-        <button class="btn sm" onclick="W.open()">💸 Майстер налаштування</button> <button class="btn ghost sm" onclick="Set_.recurring()">🔁 Постійні платежі (${b.recurring.length})</button>
+        <button class="btn sm" onclick="W.open()">💸 Майстер налаштування</button> <button class="btn ghost sm" onclick="Set_.wipe()">🧹 Обнулити бюджет</button> <button class="btn ghost sm" onclick="Set_.recurring()">🔁 Постійні платежі (${b.recurring.length})</button>
         <button class="btn ghost sm" onclick="closeModal();Bd.env()">+ Новий конверт</button></div>
       <div class="card"><div class="card-h"><h3>Автоматичні копії на цьому пристрої</h3></div><p class="muted tiny" style="margin-bottom:6px">Робляться самі щодня і перед кожною синхронізацією, яка щось замінює.</p>
         ${backups().slice().reverse().map((b, i, arr) => { const d = safeJSON(b.data) || {}; const dt = new Date(b.t); return `<div class="pay"><div class="body"><div class="small">${dt.getDate()} ${MONTHS_G[dt.getMonth()]}, ${pad(dt.getHours())}:${pad(dt.getMinutes())}</div><div class="tiny muted">${esc(b.reason)} · задач ${(d.tasks || []).length} · записів бюджету ${((d.budget || {}).txs || []).length} · запасів ${((d.stock || {}).items || []).length}</div></div><button class="btn ghost sm" onclick="Set_.restoreBk(${arr.length - 1 - i})">Відновити</button></div>`; }).join('') || '<div class="empty">Ще немає</div>'}</div>
@@ -819,6 +819,29 @@ window.Set_ = {
       <p class="muted tiny" style="margin-top:12px">Версія додатку: ${APP_VERSION} · зайнято місця в хмарі: ${Math.max(1, Math.round(JSON.stringify(S).length / 10485.76))}%</p><div class="m-foot"><button class="btn" onclick="Set_.save()">Готово</button></div>`);
   },
   save() { S.ui.theme = segVal('s-theme') || 'auto'; const b = B(); b.limits.spontan = num(val('s-lim')) || 2000; b.payday = Math.min(31, Math.max(1, parseInt(val('s-pay')) || 27)); applyTheme(); closeAllModals(); commit(); },
+  wipe() {
+    const row = (k, t, d, on = true) => `<label class="wipe-row"><input type="checkbox" id="w-${k}" ${on ? 'checked' : ''}><span><b>${t}</b><div class="tiny muted">${d}</div></span></label>`;
+    openModal(`<h3>🧹 Обнулити бюджет</h3><p class="small muted" style="margin-bottom:10px">Відміть, що обнулити. Перед цим додаток сам зробить копію (⚙ → Автоматичні копії), тож усе можна повернути.</p>
+      ${row('acc', 'Рахунки', 'Готівка, Monobank, Приват, проїзний: 0')}
+      ${row('env', 'Конверти «Відкладено»', 'Усі суми 0, назви конвертів лишаються')}
+      ${row('sav', 'Заощадження', 'Скільки зібрано і мета: 0, назви лишаються')}
+      ${row('rec', 'Постійні платежі й неоплачені оплати', 'Суми 0, назви й дати лишаються. Уже оплачені не чіпаю')}
+      ${row('ut', 'Комуналка', 'Тарифи, показники й історія: порожньо')}
+      ${row('tx', 'Історія витрат і доходів', 'Видалити всі записи. Обережно: це вже твої записи', false)}
+      <div class="m-foot"><button class="btn ghost" onclick="closeModal()">Скасувати</button><button class="btn danger" onclick="Set_.doWipe()">Обнулити</button></div>`, null, () => Set_.open());
+  },
+  doWipe() {
+    const b = B(), on = k => checked('w-' + k);
+    backup('перед обнуленням бюджету'); const undo = snapshot();
+    if (on('acc')) Object.keys(b.accounts).forEach(k => b.accounts[k] = 0);
+    if (on('env')) b.envelopes.forEach(e => { e.amount = 0; e.carry = 0; });
+    if (on('sav')) b.savings.forEach(s => { s.saved = 0; s.target = 0; });
+    if (on('rec')) { b.recurring.forEach(r => r.amount = 0); b.payments.forEach(p => { if (p.status !== 'paid') p.amount = 0; }); }
+    if (on('ut')) { const u = utils(); Object.keys(u.tariffs).forEach(k => u.tariffs[k] = 0); u.base = null; u.history = []; u.cur = { gas: '', el: '', water: '', date: today() }; }
+    if (on('tx')) { b.txs = []; b.payments.forEach(p => { if (p.status === 'paid') { p.status = 'planned'; delete p.txId; delete p.paidAmount; } }); }
+    b.wipeAsked = true; b.setupDone = false;
+    closeAllModals(); commit(); toast('Обнулено 🧹 Тепер заповнюй сама', undo);
+  },
   recurring() {
     const b = B();
     openModal(`<h3>🔁 Постійні платежі</h3><p class="muted small" style="margin-bottom:8px">Вони самі з'являються в календарі й «Найближчих оплатах» щомісяця.</p>
@@ -1029,6 +1052,7 @@ function vBudget() {
 }
 function vDay() {
   const b = B(), T = today(), ms = bMonthStart(), cov = coverage();
+  const wipeAsk = !B().wipeAsked ? `<section class="card wipe-ask"><div class="small"><b>Тут ще є старі цифри, які ти не вписувала?</b> Можна обнулити все одним натиском і заповнити самій.</div><div class="toolbar" style="margin-top:8px"><button class="btn sm" onclick="Set_.wipe()">Обнулити бюджет…</button><button class="btn ghost sm" onclick="B().wipeAsked=true;commit()">Ні, усе моє</button></div></section>` : '';
   const setup = needsSetup() ? `<section class="tex tex-redcroc wz-cta"><div class="card-h"><h2>💸 Почнімо бюджет</h2></div><p class="small" style="background:rgba(34,7,14,.85);padding:10px 12px;border-radius:10px">10 хвилин: рахунки, зарплата, постійні платежі, конверти, заощадження. Додаток проведе крок за кроком.</p><button class="btn" style="margin-top:10px" onclick="W.open()">Почати ›</button></section>` : '';
   const spent = spentSince(ms), spon = spontanSince(ms), lim = b.limits.spontan, sp = Math.min(100, spon / lim * 100);
   const envOpen = S.ui.sec.env;
@@ -1039,7 +1063,7 @@ function vDay() {
   const fm = freeMoney();
   const monthTx = txIn(ms, '9999').sort((a, c) => c.date.localeCompare(a.date));
   const unsorted = b.txs.filter(t => t.unsorted);
-  return `${setup}<div class="day-grid">
+  return `${wipeAsk}${setup}<div class="day-grid">
   <section class="card d-sum">
     <div class="sum-grid two">
       <div class="sum"><div class="l">Баланс</div><div class="v">${money(balance())}</div></div>
@@ -1174,7 +1198,7 @@ const UGROUPS = { gas: ['🔥 Газ', '#7a1530'], el: ['⚡ Світло', '#e0
 function utils() {
   const b = B();
   if (!b.utils) b.utils = {
-    tariffs: { gas: 7.95, gasDel: 97.5, el: 4.32, water: 45.52, drain: 35.48, waterFee: 26 },
+    tariffs: { gas: 0, gasDel: 0, el: 0, water: 0, drain: 0, waterFee: 0 },
     base: null,
     cur: { gas: '', el: '', water: '', date: today() },
     history: [],
@@ -1299,7 +1323,7 @@ function utilChart(year) {
 }
 function vUtil() {
   if (!utils().base) return `<section class="card" style="max-width:560px"><div class="card-h"><h3>🧾 Комуналка</h3><button class="btn ghost sm" onclick="U.tariffs()">Тарифи</button></div>
-    <p class="small" style="margin-bottom:10px">Щоб рахувати, впиши <b>стартові показники</b>: ті, від яких починається поточний місяць (за якими ти вже заплатила).</p>
+    ${Object.values(utils().tariffs).every(v => !v) ? '<p class="small" style="margin-bottom:10px">Спершу впиши свої <b>тарифи</b> (кнопка вгорі праворуч), потім показники.</p>' : ''}<p class="small" style="margin-bottom:10px">Щоб рахувати, впиши <b>стартові показники</b>: ті, від яких починається поточний місяць (за якими ти вже заплатила).</p>
     <button class="btn" onclick="U.editBase()">Вписати стартові показники</button></section>`;
   const u = utils(), year = S.ui.uYear || +today().slice(0, 4);
   const { svg, data } = utilChart(year);
