@@ -53,7 +53,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 25;
+const APP_VERSION = 26;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -1626,10 +1626,141 @@ function vNotes() {
       <div class="nb-fit" style="zoom:${nbZoom()}">${nbStageHTML(nb)}</div>
       <div class="nb-nav"><button class="btn ghost sm" onclick="NB.go(-1)">‹ Назад</button><span class="muted tiny">потягни за край сторінки або натисни на куточок</span><button class="btn ghost sm" onclick="NB.go(1)">Далі ›</button></div>`;
   }
-  const ed = S.ui.nbEdit, tr = (S.trash || []).length;
-  return `<div class="card-h" style="margin:4px 2px 14px"><h2>📓 Мої зошити</h2><button class="btn ghost sm" onclick="Tr.open()">🗑 Кошик${tr ? ' · ' + tr : ''}</button><button class="btn ${ed ? '' : 'ghost'} sm" onclick="NB.editMode()">${ed ? '✓ Готово' : '✎ Редагувати'}</button><button class="btn sm" onclick="NB.edit()">+ Новий зошит</button></div>
+  const ed = S.ui.nbEdit, tr = (S.trash || []).length, ns = S.ui.ntSub || 'nb';
+  const nhead = `<div class="subtabs">${seg('ntsub', { nb: '📓 Зошити', kino: `📺 Кіно${knList().length ? ' · ' + knList().length : ''}` }, ns).replace('class="seg"', 'class="seg" onchange="Kn.sub(segVal(\'ntsub\'))"')}</div>`;
+  if (ns === 'kino') return nhead + vKino();
+  return nhead + `<div class="card-h" style="margin:4px 2px 14px"><h2>📓 Мої зошити</h2><button class="btn ghost sm" onclick="Tr.open()">🗑 Кошик${tr ? ' · ' + tr : ''}</button><button class="btn ${ed ? '' : 'ghost'} sm" onclick="NB.editMode()">${ed ? '✓ Готово' : '✎ Редагувати'}</button><button class="btn sm" onclick="NB.edit()">+ Новий зошит</button></div>
     <div class="shelf ${ed ? 'editing' : ''}">${notebooks().map((n, i, arr) => `<div class="nb-wrap"><button class="nb-cover" onclick="${ed ? `NB.edit('${n.id}')` : `NB.open('${n.id}')`}" style="background-image:url(notebook/cover-${n.cover}.jpg)"><span class="nb-label"><b>${esc(n.name)}</b><i></i><i></i><small>${n.kind === 'shop' ? '🛒 список' : `${n.pages.length} ${plural(n.pages.length, 'сторінка', 'сторінки', 'сторінок')}`}</small></span></button>
       ${ed ? `<div class="nb-tools">${i > 0 ? `<button class="act" title="Лівіше" onclick="NB.move('${n.id}',-1)">‹</button>` : '<span></span>'}<button class="act" title="Назва й обкладинка" onclick="NB.edit('${n.id}')">✎</button><button class="act x" title="У кошик" onclick="NB.del('${n.id}')">🗑</button>${i < arr.length - 1 ? `<button class="act" title="Правіше" onclick="NB.move('${n.id}',1)">›</button>` : '<span></span>'}</div>` : ''}</div>`).join('')}</div>`;
+}
+
+/* ═══════════════ КІНО ═══════════════ */
+const KN_TYPES = { film: ['Фільм', '🎬', 'brown'], series: ['Серіал', '📺', 'beige'], cartoon: ['Мультик', '🧸', 'black'], yt: ['YouTube', '▶', 'black'] };
+const KN_ST = { want: ['Хочу подивитись', 'Хочу'], watching: ['Дивлюсь', 'Дивлюсь'], done: ['Подивилась', 'Подивилась'], drop: ['Кинула', 'Кинула'] };
+const KN_GENRES = ['Комедія', 'Драма', 'Жахи', 'Трилер', 'Детектив', 'Кримінал', 'Фантастика', 'Фентезі', 'Романтика', 'Пригоди', 'Бойовик', 'Аніме', 'Документальне', 'Історичне', 'Сімейне', 'Мюзикл'];
+const KN_SITES = ['Netflix', 'MEGOGO', 'Sweet.tv', 'Kyivstar TV', 'Prime Video', 'Disney+', 'HBO Max', 'YouTube', 'Кінотеатр', 'uakino', 'Telegram'];
+// кольори телевізора (ретро-фільтри)
+const KN_COLORS = {
+  orig: ['Як є', 'none'],
+  wine: ['Бордо', 'sepia(1) saturate(3.2) hue-rotate(-38deg) brightness(.78)'],
+  cherry: ['Вишня', 'sepia(1) saturate(4.5) hue-rotate(-50deg) brightness(.9)'],
+  mustard: ['Гірчиця', 'sepia(1) saturate(2.6) hue-rotate(8deg) brightness(1.02)'],
+  olive: ['Оливка', 'sepia(1) saturate(1.8) hue-rotate(38deg) brightness(.85)'],
+  mint: ['М\'ята', 'sepia(.9) saturate(1.6) hue-rotate(110deg) brightness(1.05)'],
+  teal: ['Бірюза', 'sepia(1) saturate(2.2) hue-rotate(140deg) brightness(.85)'],
+  powder: ['Пудра', 'sepia(.7) saturate(1.8) hue-rotate(-30deg) brightness(1.18)'],
+  bw: ['Ч/б', 'grayscale(1) contrast(1.1)'],
+};
+const KN_TV = { brown: [1.5491, [8.14, 9.58, 66.06, 80.14]], beige: [1.5437, [5.82, 10.92, 72.17, 89.56]], black: [1.4734, [7.22, 9.87, 73.37, 82.03]] };
+const knList = () => { if (!S.movies) S.movies = []; return S.movies; };
+const knGet = id => knList().find(m => m.id === id);
+const knYt = u => { const m = String(u || '').match(/(?:youtu\.be\/|v=|shorts\/|embed\/|live\/)([\w-]{11})/); return m ? m[1] : null; };
+
+function knTV(m, big) {
+  const model = m.tv || KN_TYPES[m.type][2], [ar, s] = KN_TV[model];
+  const scr = `left:${s[0]}%;top:${s[1]}%;width:${s[2] - s[0]}%;height:${s[3] - s[1]}%`;
+  return `<div class="kn-tv ${big ? 'big' : ''}" style="aspect-ratio:${ar}">
+    <div class="kn-screen" style="${scr}">${m.poster ? `<div class="kn-poster" style="background-image:url('${esc(m.poster)}')"></div>` : `<div class="kn-noposter"><span>${esc(m.title || '...')}</span></div>`}<div class="kn-lace"></div><div class="kn-glass"></div></div>
+    <img class="kn-frame" src="tv/tv-${model}.webp" alt="" style="filter:${KN_COLORS[m.color || 'orig'][1]}" draggable="false"></div>`;
+}
+
+window.Kn = {
+  sub(v) { S.ui.ntSub = v; persist(false); render(); },
+  f(k, v) { S.ui.kn = S.ui.kn || {}; S.ui.kn[k] = S.ui.kn[k] === v ? null : v; persist(false); render(); },
+  edit(id, type) {
+    const m = id ? JSON.parse(JSON.stringify(knGet(id))) : { type: type || (S.ui.kn && S.ui.kn.type) || 'film', status: 'done', genres: [], rating: null, date: today(), color: 'orig' };
+    Kn._d = m; Kn._id = id; Kn._form();
+  },
+  _form() {
+    const m = Kn._d, id = Kn._id;
+    const g = [...new Set([...KN_GENRES, ...knList().flatMap(x => x.genres || []), ...(m.genres || [])])];
+    openModal(`<h3>${id ? '✎ ' + esc(m.title) : '📺 Додати'}</h3>
+      <div class="kn-edit-top">
+        <div class="kn-edit-tv">${knTV(m, true)}
+          <div class="kn-colors">${Object.entries(KN_COLORS).map(([k, [n, f]]) => `<button type="button" title="${n}" class="kn-sw ${(m.color || 'orig') === k ? 'on' : ''}" onclick="Kn._set('color','${k}')"><img src="tv/tv-${m.tv || KN_TYPES[m.type][2]}.webp" style="filter:${f}" alt=""></button>`).join('')}</div>
+          <div class="kn-models">${Object.keys(KN_TV).map(k => `<button type="button" class="chip ${(m.tv || KN_TYPES[m.type][2]) === k ? 'on' : ''}" onclick="Kn._set('tv','${k}')">${{ brown: 'Коричневий', beige: 'Бежевий', black: 'Чорний' }[k]}</button>`).join('')}</div>
+        </div>
+        <div class="kn-edit-main">
+          <div class="rc-tags">${Object.entries(KN_TYPES).map(([k, [n, ic]]) => `<button type="button" class="chip ${m.type === k ? 'on' : ''}" onclick="Kn._set('type','${k}')">${ic} ${n}</button>`).join('')}</div>
+          ${m.type === 'yt' ? `<div class="field"><label>Посилання на відео</label><div class="row-btn"><input id="kn-url" value="${esc(m.url || '')}" placeholder="https://youtu.be/…" onchange="Kn.yt()"><button class="btn ghost sm" onclick="Kn.yt()">Підтягнути</button></div></div>` : ''}
+          <div class="field"><label>Назва</label><input id="kn-title" value="${esc(m.title || '')}" ${id ? '' : 'autofocus'} placeholder="${m.type === 'yt' ? 'Назва відео' : 'Наприклад, Інтерстеллар'}"></div>
+          <div class="field"><label>Статус</label><div class="rc-tags">${Object.entries(KN_ST).map(([k, [n]]) => `<button type="button" class="chip ${m.status === k ? 'on' : ''}" onclick="Kn._set('status','${k}')">${n}</button>`).join('')}</div></div>
+          <div class="field"><label>Оцінка</label><div class="kn-rate">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<button type="button" class="${m.rating === n ? 'on' : ''} ${m.rating && n <= m.rating ? 'lit' : ''}" onclick="Kn._set('rating',${n})">${n}</button>`).join('')}</div></div>
+        </div>
+      </div>
+      ${m.type === 'series' || m.type === 'cartoon' && m.season ? `<div class="row3"><div class="field"><label>Сезон</label><input id="kn-season" inputmode="numeric" value="${m.season ?? ''}" placeholder="1"></div><div class="field"><label>Серія</label><input id="kn-ep" inputmode="numeric" value="${m.episode ?? ''}" placeholder="1"></div><div class="field"><label>Всього сезонів</label><input id="kn-seasons" inputmode="numeric" value="${m.seasons ?? ''}" placeholder="?"></div></div>` : ''}
+      <div class="field"><label>Жанр <span class="tiny muted">(можна кілька)</span></label><div class="rc-tags" id="kn-genres">${g.map(x => `<button type="button" class="chip ${(m.genres || []).includes(x) ? 'on' : ''}" onclick="this.classList.toggle('on')">${esc(x)}</button>`).join('')}</div>
+        <input id="kn-gnew" placeholder="+ свій жанр (через кому)" style="margin-top:6px"></div>
+      <div class="row2"><div class="field"><label>Де дивилась</label><input id="kn-site" list="kn-sites" value="${esc(m.site || '')}" placeholder="Netflix, MEGOGO…"><datalist id="kn-sites">${KN_SITES.map(s => `<option>${s}</option>`).join('')}</datalist></div>
+        <div class="field"><label>Дата</label><input id="kn-date" type="date" value="${m.date || ''}"></div></div>
+      <div class="field"><label>Постер</label><div class="row-btn"><label class="btn ghost sm">📷 Своя картинка<input type="file" accept="image/*" class="hidden" onchange="Kn.photo(this.files[0])"></label><input id="kn-poster" value="${m.poster && !m.poster.startsWith('data:') ? esc(m.poster) : ''}" placeholder="або встав посилання на картинку" onchange="Kn._collect();Kn._d.poster=this.value.trim()||null;Kn._form()">${m.poster ? `<button class="btn ghost sm" onclick="Kn._set('poster',null)">Прибрати</button>` : ''}</div><div class="tiny muted" style="margin-top:4px">Можна також скопіювати картинку і натиснути Ctrl+V прямо тут</div></div>
+      <div class="field"><label>Мій відгук</label><textarea id="kn-review" rows="4" placeholder="Що сподобалось, що ні, кому порадити…">${esc(m.review || '')}</textarea></div>
+      <div class="m-foot">${id ? `<button class="btn danger" onclick="Kn.del('${id}')">Видалити</button>` : ''}<button class="btn ghost" onclick="closeModal()">Скасувати</button><button class="btn" onclick="Kn.save()">Зберегти</button></div>`,
+      o => { o.querySelector('.modal').classList.add('wide'); o.addEventListener('paste', e => { const f = [...((e.clipboardData || {}).files || [])].find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); Kn.photo(f); } }); });
+  },
+  _collect() {
+    const m = Kn._d, num = k => { const v = val(k); return v === '' ? null : Math.max(0, parseInt(v) || 0); };
+    if ($('#kn-title')) m.title = val('kn-title');
+    if ($('#kn-url')) m.url = val('kn-url');
+    if ($('#kn-season')) { m.season = num('kn-season'); m.episode = num('kn-ep'); m.seasons = num('kn-seasons'); }
+    if ($('#kn-genres')) m.genres = [...document.querySelectorAll('#kn-genres .chip.on')].map(b => b.textContent).concat(val('kn-gnew').split(',').map(s => s.trim()).filter(Boolean)).filter((x, i, a) => a.indexOf(x) === i);
+    if ($('#kn-site')) { m.site = val('kn-site'); m.date = val('kn-date'); m.review = $('#kn-review').value.trim(); }
+  },
+  _set(k, v) { Kn._collect(); const m = Kn._d; if (k === 'rating' && m.rating === v) v = null; m[k] = v; if (k === 'type') { delete m.tv; if (v === 'series' && m.season == null) { m.season = 1; m.episode = 1; } } if (k === 'status' && v === 'done' && !m.date) m.date = today(); Kn._form(); },
+  photo(f) {
+    if (!f) return; const rd = new FileReader();
+    rd.onload = () => { const img = new Image(); img.onload = () => { const max = 260, k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); Kn._collect(); Kn._d.poster = c.toDataURL('image/jpeg', .6); Kn._form(); }; img.src = rd.result; };
+    rd.readAsDataURL(f);
+  },
+  async yt() {
+    Kn._collect(); const m = Kn._d, id = knYt(m.url);
+    if (!id) return toast('Не схоже на посилання YouTube');
+    m.poster = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`; Kn._form();
+    try { const r = await fetch('https://noembed.com/embed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id)); const j = await r.json(); if (j.title) { Kn._collect(); if (!Kn._d.title) Kn._d.title = j.title; if (j.author_name && !Kn._d.site) Kn._d.site = 'YouTube · ' + j.author_name; Kn._form(); } } catch (e) { toast('Картинку взяла, назву впиши сама'); }
+  },
+  save() {
+    Kn._collect(); const m = Kn._d;
+    if (!m.title) return toast('Впиши назву');
+    if (Kn._id) { const i = knList().findIndex(x => x.id === Kn._id); knList()[i] = { ...m, id: Kn._id }; }
+    else knList().unshift({ ...m, id: uid(), created: today() });
+    closeAllModals(); commit(); toast('Збережено 📺');
+  },
+  del(id) { if (!confirm('Видалити з кіно?')) return; const undo = snapshot(); S.movies = knList().filter(m => m.id !== id); closeAllModals(); commit(); toast('Видалено', undo); },
+  ep(id, e) { e && e.stopPropagation(); const m = knGet(id); m.episode = (m.episode || 0) + 1; if (m.status === 'want') m.status = 'watching'; commit(); },
+  season(id, e) { e && e.stopPropagation(); const m = knGet(id); m.season = (m.season || 0) + 1; m.episode = 1; commit(); },
+};
+
+function knCard(m) {
+  const t = KN_TYPES[m.type];
+  return `<div class="kn-card" onclick="Kn.edit('${m.id}')" role="button" tabindex="0">
+    ${knTV(m)}
+    <div class="kn-info"><b class="kn-title">${esc(m.title)}</b>
+      <div class="tiny muted">${t[1]} ${t[0]}${m.genres && m.genres.length ? ' · ' + esc(m.genres.slice(0, 2).join(', ')) : ''}${m.site ? ' · ' + esc(m.site) : ''}</div>
+      <div class="kn-row"><span class="kn-st kn-${m.status}">${KN_ST[m.status][1]}</span>${m.rating ? `<span class="kn-score">★ ${m.rating}<small>/10</small></span>` : ''}${m.status === 'done' && m.date ? `<span class="tiny muted">${fmtDate(m.date)}</span>` : ''}</div>
+      ${m.type === 'series' || m.season ? `<div class="kn-ep"><span>Сезон ${m.season || 1}${m.seasons ? '/' + m.seasons : ''} · серія ${m.episode || 1}</span><button class="act" title="Наступна серія" onclick="Kn.ep('${m.id}',event)">+1 серія</button><button class="act" title="Наступний сезон" onclick="Kn.season('${m.id}',event)">+сезон</button></div>` : ''}
+    </div></div>`;
+}
+
+function vKino() {
+  const f = S.ui.kn || {}, q = (S.ui.knQ || '').toLowerCase(), all = knList();
+  const order = { watching: 0, want: 1, done: 2, drop: 3 };
+  let list = all.filter(m => (!f.type || m.type === f.type) && (!f.st || m.status === f.st) && (!q || m.title.toLowerCase().includes(q) || (m.review || '').toLowerCase().includes(q) || (m.genres || []).some(g => g.toLowerCase().includes(q))));
+  list = list.slice().sort((a, b) => order[a.status] - order[b.status] || (b.date || b.created || '').localeCompare(a.date || a.created || ''));
+  const yr = today().slice(0, 4), doneYr = all.filter(m => m.status === 'done' && (m.date || '').startsWith(yr));
+  const cnt = k => doneYr.filter(m => m.type === k).length;
+  const chips = (key, map) => `<button class="chip ${!f[key] ? 'on' : ''}" onclick="S.ui.kn=S.ui.kn||{};S.ui.kn.${key}=null;persist(false);render()">Усе</button>` + Object.entries(map).map(([k, v]) => `<button class="chip ${f[key] === k ? 'on' : ''}" onclick="Kn.f('${key}','${k}')">${key === 'type' ? v[1] + ' ' : ''}${key === 'type' ? { film: 'Фільми', series: 'Серіали', cartoon: 'Мультики', yt: 'YouTube' }[k] : v[1]}</button>`).join('');
+  let body;
+  if (!all.length) body = `<div class="kn-empty"><div class="kn-empty-tv">${knTV({ type: 'film', title: 'Тут буде твоє кіно' }, true)}</div><p>Подивилась щось? Натисни «+ Додати» і запиши назву, оцінку й враження. Серіалам можна відмічати серії.</p></div>`;
+  else if (!list.length) body = '<div class="empty">Нічого не знайдено</div>';
+  else if (f.byGenre) {
+    const groups = {}; list.forEach(m => ((m.genres && m.genres.length) ? m.genres : ['Без жанру']).forEach(g => (groups[g] = groups[g] || []).push(m)));
+    body = Object.keys(groups).sort((a, b) => a === 'Без жанру' ? 1 : b === 'Без жанру' ? -1 : groups[b].length - groups[a].length).map(g => `<div class="kn-group"><h3>${esc(g)} <span class="muted small">${groups[g].length}</span></h3><div class="kn-grid">${groups[g].map(knCard).join('')}</div></div>`).join('');
+  } else body = `<div class="kn-grid">${list.map(knCard).join('')}</div>`;
+  return `<div class="kn-head tex tex-lace"><div><h2>📺 Кіно</h2><div class="small">${doneYr.length ? `У ${yr} подивилась: ${[['film', 'фільм', 'фільми', 'фільмів'], ['series', 'серіал', 'серіали', 'серіалів'], ['cartoon', 'мультик', 'мультики', 'мультиків'], ['yt', 'відео', 'відео', 'відео']].filter(([k]) => cnt(k)).map(([k, a, b, c]) => cnt(k) + ' ' + plural(cnt(k), a, b, c)).join(', ')}` : 'Фільми, серіали, мультики і YouTube'}</div></div><button class="btn" onclick="Kn.edit()">+ Додати</button></div>
+    <div class="toolbar"><input placeholder="🔍 Назва, жанр або слово з відгуку…" value="${esc(S.ui.knQ || '')}" oninput="S.ui.knQ=this.value;render();const s=document.querySelector('#view .toolbar input');s.focus();s.setSelectionRange(s.value.length,s.value.length)"><button class="btn ${f.byGenre ? '' : 'ghost'} sm" onclick="Kn.f('byGenre',true)">🎭 За жанрами</button></div>
+    <div class="rc-filter">${chips('type', KN_TYPES)}</div>
+    <div class="rc-filter" style="margin-top:-6px">${chips('st', KN_ST)}</div>
+    ${body}`;
 }
 
 /* ═══════════════ ЗАПАСИ ═══════════════ */
