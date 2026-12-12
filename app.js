@@ -14,6 +14,8 @@ const monthKey = s => s.slice(0, 7);
 const addMonths = (mk, n) => { const [y, m] = mk.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return ymd(d).slice(0, 7); };
 const lastDay = mk => { const [y, m] = mk.split('-').map(Number); return new Date(y, m, 0).getDate(); };
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+// текст як рядок JS усередині onclick="…" (з апострофом теж)
+const jsq = s => esc(JSON.stringify(String(s ?? '')));
 const money = n => Math.round(n || 0).toLocaleString('uk-UA') + ' ₴';
 const num = v => { const x = parseFloat(String(v).replace(',', '.').replace(/\s/g, '')); return isFinite(x) ? x : 0; };
 const MONTHS = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
@@ -53,7 +55,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 30;
+const APP_VERSION = 31;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -338,7 +340,7 @@ window.T = {
       const list = S.tasks.filter(t => t.cat === c && t.inFolder && !t.done);
       const closed = S.ui.pick[c] !== false && S.ui.pick[c] !== undefined ? true : (S.ui.pick[c] === undefined ? true : false);
       const sel = list.filter(t => t.today).length;
-      return `<div class="folder ${closed ? 'closed' : ''}"><button class="folder-h" onclick="T.pickFold('${esc(c)}')"><span class="dot" style="background:${catColor(c)}"></span>${esc(c)}<span class="cnt">${sel ? '☀ ' + sel + ' · ' : ''}${list.length}</span><span class="chev">▾</span></button>
+      return `<div class="folder ${closed ? 'closed' : ''}"><button class="folder-h" onclick="T.pickFold(${jsq(c)})"><span class="dot" style="background:${catColor(c)}"></span>${esc(c)}<span class="cnt">${sel ? '☀ ' + sel + ' · ' : ''}${list.length}</span><span class="chev">▾</span></button>
         <div class="folder-b">${list.map(t => `<div class="trow" onclick="T.pickToggle('${t.id}')"><span class="check ${t.today ? 'on' : ''}"></span><div class="body"><div class="txt">${esc(t.text)}</div><div class="meta">${taskBadges(t, 'pick')}</div></div></div>`).join('')}</div></div>`;
     }).join('') || '<div class="empty">У папках поки немає невиконаних задач</div>';
     openModal(`<h3>📂 Обери задачі на сьогодні</h3>
@@ -1054,7 +1056,7 @@ function vTasks() {
       <div class="toolbar"><input id="search" placeholder="🔍 Пошук…" value="${esc(S.ui.search || '')}" oninput="S.ui.search=this.value;render();const s=$('#search');s.focus();s.setSelectionRange(s.value.length,s.value.length)"><button class="btn" onclick="T.edit(null,'tasks')">+ Нова</button></div>
       <div class="toolbar" style="margin-top:8px">${seg('flt', { all: 'Всі', urgent: 'Терміново', soon: 'Скоро', someday: 'Колись', done: 'Виконані' }, f).replace('class="seg"', 'class="seg" style="flex:1" onchange="S.ui.filter=segVal(\'flt\');persist(false);render()"')}</div>
       <div class="toolbar" style="margin-top:8px"><button class="btn ghost sm" onclick="T.foldAll(false)">Розгорнути все</button><button class="btn ghost sm" onclick="T.foldAll(true)">Згорнути все</button><span style="flex:1"></span><button class="btn ghost sm" onclick="T.clearDone()">🧹 Прибрати виконані</button></div>
-      ${cats.map(c => { const ct = list.filter(t => t.cat === c).sort((a, b) => a.done - b.done); return `<div class="folder ${S.ui.fold[c] ? 'closed' : ''}"><div class="folder-hw"><button class="folder-h" onclick="T.fold('${esc(c)}')"><span class="dot" style="background:${catColor(c)}"></span>${esc(c)}<span class="cnt">${ct.filter(t => !t.done).length}${ct.some(t => t.done) ? ' · ✓' + ct.filter(t => t.done).length : ''}</span><span class="chev">▾</span></button></div><div class="folder-b">${ct.map(t => taskRow(t, 'tasks')).join('')}</div></div>`; }).join('') || '<div class="empty">Нічого не знайдено</div>'}
+      ${cats.map(c => { const ct = list.filter(t => t.cat === c).sort((a, b) => a.done - b.done); return `<div class="folder ${S.ui.fold[c] ? 'closed' : ''}"><div class="folder-hw"><button class="folder-h" onclick="T.fold(${jsq(c)})"><span class="dot" style="background:${catColor(c)}"></span>${esc(c)}<span class="cnt">${ct.filter(t => !t.done).length}${ct.some(t => t.done) ? ' · ✓' + ct.filter(t => t.done).length : ''}</span><span class="chev">▾</span></button></div><div class="folder-b">${ct.map(t => taskRow(t, 'tasks')).join('')}</div></div>`; }).join('') || '<div class="empty">Нічого не знайдено</div>'}
     </div>
     <aside class="leo tasks-side"><div class="card-h"><h2>⏳ Дедлайни</h2></div>${dlBlock('Цього тижня', w)}${dlBlock('Цього місяця', m)}${dlBlock('Колись потім', l)}</aside>
   </div>`;
@@ -2046,7 +2048,7 @@ function vStock() {
   let main;
   if (q) {
     const k = stNorm(q), res = st.items.filter(i => stNorm(i.name).includes(k) || stStem(i.name).includes(stStem(q)));
-    main = `<section class="card"><div class="card-h"><h3>Знайдено: ${res.length}</h3></div>${res.map(it => stRow(it)).join('') || `<div class="empty">Вдома такого немає. <button class="btn sm" onclick="St.edit(null,{name:'${esc(q)}'})">+ Додати «${esc(q)}»</button></div>`}</section>`;
+    main = `<section class="card"><div class="card-h"><h3>Знайдено: ${res.length}</h3></div>${res.map(it => stRow(it)).join('') || `<div class="empty">Вдома такого немає. <button class="btn sm" onclick="St.edit(null,{name:${jsq(q)}})">+ Додати «${esc(q)}»</button></div>`}</section>`;
   } else {
     main = st.folders.map(f => {
       const items = st.items.filter(i => i.folder === f.id).sort((a, b) => a.name.localeCompare(b.name, 'uk'));
@@ -2342,7 +2344,7 @@ function vRecipes() {
   if (tag === '🔥') list = list.slice().sort((a, b) => b.cooked.length - a.cooked.length);
   const usedTags = RC_TAGS.filter(t => all.some(r => r.tags.includes(t)));
   return `<div class="toolbar"><input placeholder="🔍 Назва або інгредієнт…" value="${esc(S.ui.rcQ || '')}" oninput="S.ui.rcQ=this.value;render();const s=document.querySelector('#view .toolbar input');s.focus();s.setSelectionRange(s.value.length,s.value.length)"><button class="btn" onclick="Rc.newOne()">+ Рецепт</button></div>
-    <div class="rc-filter">${['⭐', '🔥', ...usedTags].map(t => `<button class="chip ${tag === t ? 'on' : ''}" onclick="Rc.filter('${t}')">${t === '⭐' ? '⭐ Улюблені' : t === '🔥' ? '🔥 Найчастіше готую' : t}</button>`).join('')}</div>
+    <div class="rc-filter">${['⭐', '🔥', ...usedTags].map(t => `<button class="chip ${tag === t ? 'on' : ''}" onclick="Rc.filter(${jsq(t)})">${t === '⭐' ? '⭐ Улюблені' : t === '🔥' ? '🔥 Найчастіше готую' : t}</button>`).join('')}</div>
     <div class="rc-grid">${list.map(r => { const s = rcSummary(r); return `<button class="rc-card" onclick="Rc.view('${r.id}')">
       <div class="rc-img" ${r.photo ? `style="background-image:url(${r.photo})"` : ''}>${r.photo ? '' : '🍳'}${r.fav ? '<span class="rc-fav">⭐</span>' : ''}</div>
       <div class="rc-body"><b>${esc(r.title)}</b><div class="tiny muted">${[r.time && '⏱ ' + esc(r.time), r.portions + ' ' + plural(r.portions, 'порція', 'порції', 'порцій'), r.cooked.length && `готувала ${r.cooked.length}×`].filter(Boolean).join(' · ')}</div>
