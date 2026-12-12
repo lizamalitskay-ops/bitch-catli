@@ -53,7 +53,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 24;
+const APP_VERSION = 25;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -1969,16 +1969,18 @@ function rcParse(text) {
   const out = { title: '', portions: null, time: '', ingredients: [], steps: [] };
   let section = null;
   const numRe = '(\\d+(?:[.,]\\d+)?(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?|\\d+\\s*/\\s*\\d+|½|¼)';
-  const unitRe = '(кг|кілограм\\S*|г|гр|грам\\S*|л|літр\\S*|мл|ст\\.?\\s?ложк\\S*|ч\\.?\\s?ложк\\S*|ложк\\S*|ст\\.?\\s?л\\.?|ч\\.?\\s?л\\.?|столов\\S*\\s+лож\\S*|чайн\\S*\\s+лож\\S*|склянк\\S*|стакан\\S*|шт\\.?|штук\\S*|зубчик\\S*|пучок|пучк\\S*|банк\\S*|пачк\\S*|упаковк\\S*|щіпк\\S*|головк\\S*|скибк\\S*)';
+  const unitRe = '(кг|кілограм\\S*|г|гр|грам\\S*|л|літр\\S*|мл|(?:ст|стол)\\.?\\s?ложк\\S*|ч\\.?\\s?ложк\\S*|ложк\\S*|ст\\.?\\s?л\\.?|ч\\.?\\s?л\\.?|столов\\S*\\s+лож\\S*|чайн\\S*\\s+лож\\S*|склянк\\S*|стакан\\S*|шт\\.?|штук\\S*|зубчик\\S*|пучок|пучк\\S*|банк\\S*|пачк\\S*|упаковк\\S*|щіпк\\S*|головк\\S*|скибк\\S*)';
   for (let raw of lines) {
     if (!raw) continue;
     const low = raw.toLowerCase();
-    if (/^(інгредієнти|склад|продукти|що потрібно|вам знадобиться)(?=[\s:.!]|$)/.test(low)) { section = 'ing'; continue; }
-    if (/^(приготування|спосіб приготування|як готувати|рецепт приготування|кроки|інструкція)(?=[\s:.!]|$)/.test(low)) { section = 'steps'; continue; }
+    if (/^(інгредієнти|склад|продукти|що потрібно|вам знадобиться)(?=[\s:.!]|$)/.test(low)) { section = 'ing'; const rest = raw.replace(/^[^:]*:\s*/, ''); if (rest === raw || rest.length < 3) continue; raw = rest; }
+    if (/^(приготування|спосіб приготування|як готувати|рецепт приготування|кроки|інструкція)(?=[\s:.!]|$)/.test(low)) { section = 'steps'; const rest = raw.replace(/^[^:]*:\s*/, ''); if (rest === raw || rest.length < 3) continue; raw = rest; }
     const port = low.match(/^(?:на|порцій|порції|порція|кількість порцій|виходить|вихід)\s*[:\-–]?\s*(\d+)\s*(?:порц\S*|осіб|персон\S*|людин\S*)?\s*$|(\d+)\s*(?:порц\S*|осіб|персон)/);
     if (port && raw.length < 40) { out.portions = +(port[1] || port[2]); continue; }
     const tm = low.match(/(?:час(?: приготування)?\s*[:\-–]?\s*)?(\d+\s*(?:год\S*|хв\S*)(?:\s*\d+\s*хв\S*)?)/);
     if (tm && raw.length < 40 && /час|хв|год/.test(low) && !/\d+\s*(г|мл|кг)\b/.test(low)) { out.time = tm[1]; continue; }
+    const pieces = section !== 'steps' && /[,;]\s/.test(raw) && (raw.replace(/\d[.,]\d/g, '0').match(/\d+/g) || []).length >= 2 && !/[.!?]\s+[А-ЯІЇЄҐ]/.test(raw) ? raw.replace(/^[^:]{0,40}:\s*/, '').split(/\s*;\s*|,\s+(?![^()]*\))/) : null;
+    if (pieces && pieces.length > 1) { const got = pieces.map(x => rcLine(x.trim(), numRe, unitRe, 'ing') || rcSplit(x.trim(), null, 'за смаком')).flat(); if (got.length) { out.ingredients.push(...got); continue; } }
     const ings = rcLine(raw, numRe, unitRe, section);
     if (ings) { out.ingredients.push(...ings); continue; }
     if (!out.title && !section && raw.length < 70 && !/^\d/.test(raw)) { out.title = raw.replace(/[:.]+$/, ''); continue; }
