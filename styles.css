@@ -480,3 +480,45 @@ body[data-view="stock"]{--tab:#a23f57}
 
 .login-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:color-mix(in srgb,var(--warn) 18%,var(--surface));border:1px solid var(--warn);border-radius:14px;padding:10px 14px;margin-bottom:14px;font-size:14px}
 .login-banner span{flex:1;min-width:200px}
+
+/* ── нижнє меню на телефоні ── */
+.bnav{display:none}
+@media(max-width:700px){
+  .top .tabs{display:none}
+  .top{padding-bottom:10px}
+  .bnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:70;background:color-mix(in srgb,var(--tab) 82%,#0a0204);padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -4px 20px rgba(0,0,0,.4);border-top:1px solid rgba(255,220,226,.12)}
+  .bn{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;color:rgba(255,236,240,.62);font-size:10.5px;padding:4px 0;border-radius:12px}
+  .bn i{font-style:normal;font-size:20px;line-height:1.1;filter:grayscale(.35)}
+  .bn.active{color:#fff;background:rgba(255,255,255,.1)}
+  .bn.active i{filter:none;transform:translateY(-1px)}
+  body{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+  .fab{bottom:calc(80px + env(safe-area-inset-bottom))}
+}
+/* ── єдиний фон: бургунді на всіх вкладках (нічна тема) ── */
+:root:not([data-theme="light"]) body[data-view="goals"],
+:root:not([data-theme="light"]) body[data-view="tasks"],
+:root:not([data-theme="light"]) body[data-view="stock"],
+:root:not([data-theme="light"]) body[data-view="notes"]{background:radial-gradient(120% 80% at 50% 0%,color-mix(in srgb,var(--tab) 60%,#2e131a) 0%,#2e131a 60%,#220e14 100%),#220e14}
+:root:not([data-theme="light"]) .card{background:color-mix(in srgb,var(--tab) 35%,#1c0a0f)}
+/* ── цілі: компактна кнопка замість порожніх плиток ── */
+.add-slim{display:block;width:100%;margin-top:10px;padding:10px;border:1px dashed var(--line);border-radius:12px;color:var(--text3);font-size:13px;text-align:center}
+.add-slim:hover{border-color:var(--accent);color:var(--text)}
+@media(min-width:900px){.goal-grid{grid-template-columns:repeat(auto-fill,minmax(190px,220px))}}
+/* ── майстер ── */
+.wz-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.wz-head h3{margin-bottom:4px}
+.wz-dots{display:flex;gap:6px;margin:4px 0 14px}
+.wz-dot{flex:1;height:5px;border-radius:3px;background:var(--raised)}.wz-dot.done{background:var(--ok)}.wz-dot.on{background:var(--accent)}
+.wz-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
+.wz-row>span{flex:1;min-width:0}.wz-row input{width:130px}
+.wz-rec{display:grid;grid-template-columns:1fr 80px 64px 1fr 30px;gap:6px;margin-bottom:6px;align-items:center}
+.wz-rec input,.wz-rec select{padding:8px;min-width:0}
+#wz-sav .wz-rec{grid-template-columns:1fr 100px 100px 30px}
+@media(max-width:480px){.wz-rec{grid-template-columns:1fr 70px 52px 30px}.wz-rec .r-env{grid-column:1/4}}
+.wz-cta{margin-bottom:14px}
+/* ── записник: полиця в режимі редагування ── */
+.nb-wrap{display:flex;flex-direction:column;gap:6px}
+.nb-tools{display:flex;justify-content:space-between;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:2px}
+.shelf.editing .nb-cover{outline:2px dashed var(--accent);outline-offset:3px;animation:wiggle .35s ease-in-out infinite alternate}
+@keyframes wiggle{from{transform:rotate(-.8deg)}to{transform:rotate(.8deg)}}
+.nb-fit{margin:0 auto}
+@media(max-width:700px){.toast{bottom:calc(92px + env(safe-area-inset-bottom))}}

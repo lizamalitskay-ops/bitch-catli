@@ -53,7 +53,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 21;
+const APP_VERSION = 22;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -362,7 +362,7 @@ window.N = {
       <div class="m-foot"><button class="btn danger" onclick="N.del('${id}');closeModal()">Видалити</button><button class="btn ghost" onclick="closeModal()">Скасувати</button><button class="btn" onclick="N.save('${id}')">Зберегти</button></div>`);
   },
   save(id) { const n = S.notes.find(x => x.id === id); n.text = val('f-note') || n.text; closeModal(); commit(); },
-  del(id) { const undo = snapshot(); S.notes = S.notes.filter(x => x.id !== id); commit(); toast('Нотатку видалено', undo); },
+  del(id) { const undo = snapshot(); const n = S.notes.find(x => x.id === id); if (n) toTrash('note', n); S.notes = S.notes.filter(x => x.id !== id); commit(); toast('Нотатку видалено (є в кошику Записника)', undo); },
 };
 
 /* ═══════════════ ЦИТАТИ ═══════════════ */
@@ -810,7 +810,7 @@ window.Set_ = {
         ${u ? `<p class="small">Увійшла як <b>${esc(u.email)}</b></p><button class="btn ghost sm" style="margin-top:8px" onclick="Sync.signOut()">Вийти</button>` : `<p class="small muted">Увійди через Google, щоб дані були захищені й однакові на всіх пристроях.</p><button class="btn sm" style="margin-top:8px" onclick="Sync.signIn()">Увійти через Google</button>`}</div>
       <div class="card"><div class="card-h"><h3>Бюджет</h3></div>
         <div class="row2"><div class="field"><label>Ліміт на спонтанне / міс, ₴</label><input id="s-lim" inputmode="decimal" value="${b.limits.spontan}"></div><div class="field"><label>Зарплата зазвичай приходить</label><input id="s-pay" inputmode="numeric" value="${b.payday}"></div></div>
-        <button class="btn ghost sm" onclick="Set_.recurring()">🔁 Постійні платежі (${b.recurring.length})</button>
+        <button class="btn sm" onclick="W.open()">💸 Майстер налаштування</button> <button class="btn ghost sm" onclick="Set_.recurring()">🔁 Постійні платежі (${b.recurring.length})</button>
         <button class="btn ghost sm" onclick="closeModal();Bd.env()">+ Новий конверт</button></div>
       <div class="card"><div class="card-h"><h3>Автоматичні копії на цьому пристрої</h3></div><p class="muted tiny" style="margin-bottom:6px">Робляться самі щодня і перед кожною синхронізацією, яка щось замінює.</p>
         ${backups().slice().reverse().map((b, i, arr) => { const d = safeJSON(b.data) || {}; const dt = new Date(b.t); return `<div class="pay"><div class="body"><div class="small">${dt.getDate()} ${MONTHS_G[dt.getMonth()]}, ${pad(dt.getHours())}:${pad(dt.getMinutes())}</div><div class="tiny muted">${esc(b.reason)} · задач ${(d.tasks || []).length} · записів бюджету ${((d.budget || {}).txs || []).length} · запасів ${((d.stock || {}).items || []).length}</div></div><button class="btn ghost sm" onclick="Set_.restoreBk(${arr.length - 1 - i})">Відновити</button></div>`; }).join('') || '<div class="empty">Ще немає</div>'}</div>
@@ -884,7 +884,7 @@ function render() {
   if (ensureRecurring()) persist();
   const v = S.ui.view;
   document.body.dataset.view = v;
-  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.v === v));
+  document.querySelectorAll('.tab,.bn').forEach(b => b.classList.toggle('active', b.dataset.v === v));
   applyTheme();
   const html = { today: vToday, goals: vGoals, tasks: vTasks, budget: vBudget, stock: vStock, notes: vNotes }[v]();
   const banner = App._authKnown && !App._user ? `<div class="login-banner"><span>⚠ Ти не увійшла: усе, що вносиш, зберігається <b>лише на цьому пристрої</b>.</span><button class="btn sm" onclick="Sync.signIn()">Увійти через Google</button></div>` : '';
@@ -975,7 +975,7 @@ function vGoals() {
   ${Object.entries(TIERS).map(([k, [name, color, hint]]) => {
     const list = act.filter(g => g.tier === k);
     return `<div class="tier-h"><span class="tier-badge" style="background:${color}"></span><h2>${name}</h2><span class="muted small">${hint}</span></div>
-      <div class="goal-grid">${list.map(g => goalTile(g)).join('')}<div class="gtile empty-slot" onclick="G.edit();setTimeout(()=>{const b=document.querySelector('#g-tier [data-v=${k}]');b&&segPick(b)},60)"><div style="font-size:24px">+</div><div class="gsub">додати</div></div></div>`;
+      ${list.length ? `<div class="goal-grid">${list.map(g => goalTile(g)).join('')}</div>` : ''}<button class="add-slim" onclick="G.edit();setTimeout(()=>{const b=document.querySelector('#g-tier [data-v=${k}]');b&&segPick(b)},60)">+ ${list.length ? 'Ще одна' : 'Додати'} ${k === 'global' ? 'глобальну' : k === 'medium' ? 'середню' : 'маленьку'} ціль</button>`;
   }).join('')}
   <div class="folder ${S.ui.fold.__achieved === false ? '' : 'closed'}" style="margin-top:22px"><button class="folder-h" onclick="S.ui.fold.__achieved=S.ui.fold.__achieved===false;persist(false);render()">🏆 Досягнуте<span class="cnt">${doneG.length}</span><span class="chev">▾</span></button>
     <div class="folder-b"><div class="goal-grid">${doneG.map(g => goalTile(g)).join('') || '<div class="empty">Поки порожньо, але це ненадовго 💪</div>'}</div></div></div>`;
@@ -1029,6 +1029,7 @@ function vBudget() {
 }
 function vDay() {
   const b = B(), T = today(), ms = bMonthStart(), cov = coverage();
+  const setup = needsSetup() ? `<section class="tex tex-redcroc wz-cta"><div class="card-h"><h2>💸 Почнімо бюджет</h2></div><p class="small" style="background:rgba(34,7,14,.85);padding:10px 12px;border-radius:10px">10 хвилин: рахунки, зарплата, постійні платежі, конверти, заощадження. Додаток проведе крок за кроком.</p><button class="btn" style="margin-top:10px" onclick="W.open()">Почати ›</button></section>` : '';
   const spent = spentSince(ms), spon = spontanSince(ms), lim = b.limits.spontan, sp = Math.min(100, spon / lim * 100);
   const envOpen = S.ui.sec.env;
   const soon = visiblePayments().filter(p => p.status === 'planned' && p.date <= addDays(T, 7)).sort((a, c) => a.date.localeCompare(c.date));
@@ -1038,7 +1039,7 @@ function vDay() {
   const fm = freeMoney();
   const monthTx = txIn(ms, '9999').sort((a, c) => c.date.localeCompare(a.date));
   const unsorted = b.txs.filter(t => t.unsorted);
-  return `<div class="day-grid">
+  return `${setup}<div class="day-grid">
   <section class="card d-sum">
     <div class="sum-grid two">
       <div class="sum"><div class="l">Баланс</div><div class="v">${money(balance())}</div></div>
@@ -1361,8 +1362,8 @@ function nbPaper(nb, i, ro, holes) {
   let inner;
   if (nb.kind === 'shop') {
     const items = nb.pages[i] || [];
-    inner = `<div class="nb-rows">${[...Array(NB_LINES).keys()].map(r => { const it = items[r] || { t: '', c: false }; return `<div class="nb-row"><span class="nb-chk ${it.c ? 'on' : ''}" ${ro ? '' : `onclick="NB.chk(${i},${r},this)"`}></span><input class="nb-in" ${ro ? 'tabindex="-1" readonly' : `data-p="${i}" data-r="${r}" oninput="NB.item(${i},${r},this.value)" onkeydown="NB.key(event,${i},${r})"`} value="${esc(it.t)}" autocomplete="off"></div>`; }).join('')}</div>`;
-  } else inner = `<textarea class="nb-ta" ${ro ? 'tabindex="-1" readonly' : `data-p="${i}" oninput="NB.input(this)" onkeydown="NB.tkey(event,this)"`} spellcheck="false">${esc(nb.pages[i] || '')}</textarea>`;
+    inner = `<div class="nb-rows">${[...Array(NB_LINES).keys()].map(r => { const it = items[r] || { t: '', c: false }; return `<div class="nb-row"><span class="nb-chk ${it.c ? 'on' : ''}" ${ro ? '' : `onclick="NB.chk(${i},${r},this)"`}></span><input class="nb-in" ${ro ? 'tabindex="-1" readonly' : `data-p="${i}" data-r="${r}" oninput="NB.item(${i},${r},this.value)" onkeydown="NB.key(event,${i},${r})"`} value="${esc(it.t)}" autocomplete="off" spellcheck="true" lang="uk"></div>`; }).join('')}</div>`;
+  } else inner = `<textarea class="nb-ta" ${ro ? 'tabindex="-1" readonly' : `data-p="${i}" oninput="NB.input(this)" onkeydown="NB.tkey(event,this)" onfocus="NB._last=this"`} spellcheck="true" lang="uk">${esc(nb.pages[i] || '')}</textarea>`;
   return `<div class="paper">${holes ? '<div class="holes"><i></i><i></i><i></i></div>' : ''}<div class="nb-head"><span>${esc(nb.name)}</span><span>${i + 1}</span></div>${inner}<div class="nb-shade"></div></div>`;
 }
 const nbSheet = (nb, i, holes) => { const d = document.createElement('div'); d.className = 'nb-sheet'; d.dataset.p = i; d.innerHTML = nbPaper(nb, i, false, holes); return d; };
@@ -1558,11 +1559,17 @@ window.NB = {
   },
   uncheck() { const nb = nbCur(); nb.pages.forEach(pg => Array.isArray(pg) && pg.forEach(x => x.c = false)); persist(); render(); },
   delPage() {
-    const nb = nbCur(), p = S.ui.nbPage || 0;
-    if (nb.pages.length <= 1) nb.pages = [nbEmpty(nb)];
-    else { if (!confirm(nbSpread() ? 'Видалити ці дві сторінки?' : 'Видалити цю сторінку?')) return; nb.pages.splice(p, nbSpread() ? 2 : 1); if (!nb.pages.length) nb.pages = [nbEmpty(nb)]; S.ui.nbPage = Math.max(0, Math.min(p, nb.pages.length - 1)); if (nbSpread()) S.ui.nbPage -= S.ui.nbPage % 2; }
-    persist(); render();
+    const nb = nbCur(), p = S.ui.nbPage || 0, n = nbSpread() ? 2 : 1;
+    if (!confirm(n === 2 ? 'Перенести ці дві сторінки в кошик?' : 'Перенести цю сторінку в кошик?')) return;
+    const removed = nb.pages.splice(p, n);
+    if (removed.some(x => Array.isArray(x) ? x.some(i => i && i.t) : x)) toTrash('pages', { nbId: nb.id, nbName: nb.name, index: p, pages: removed });
+    if (!nb.pages.length) nb.pages = [nbEmpty(nb)];
+    S.ui.nbPage = Math.max(0, Math.min(p, nb.pages.length - 1)); if (nbSpread()) S.ui.nbPage -= S.ui.nbPage % 2;
+    persist(); render(); toast('Сторінки в кошику (Полиця → 🗑)');
   },
+  undo() { const t = NB._last; if (t && document.body.contains(t)) { t.focus(); document.execCommand('undo'); NB.input(t); } else toast('Спершу постав курсор на сторінку'); },
+  editMode() { S.ui.nbEdit = !S.ui.nbEdit; persist(false); render(); },
+  move(id, d) { const list = notebooks(), i = list.findIndex(n => n.id === id), j = i + d; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; commit(); },
   edit(id) {
     const nb = id ? notebooks().find(n => n.id === id) : { name: '', cover: 'leopard', kind: 'text' };
     openModal(`<h3>${id ? 'Зошит' : 'Новий зошит'}</h3>
@@ -1578,12 +1585,36 @@ window.NB = {
     else { const kind = segVal('nb-kind') || 'text'; notebooks().push({ id: uid(), name, cover, kind, pages: [kind === 'shop' ? [] : ''] }); }
     closeModal(); commit();
   },
-  del(id) { if (!confirm('Видалити зошит з усіма записами?')) return; S.notebooks = notebooks().filter(n => n.id !== id); S.ui.nbOpen = null; closeModal(); commit(); },
+  del(id) { if (!confirm('Перенести зошит у кошик? Його можна буде відновити 30 днів.')) return; const nb = notebooks().find(n => n.id === id); toTrash('notebook', nb); S.notebooks = notebooks().filter(n => n.id !== id); S.ui.nbOpen = null; closeAllModals(); commit(); toast('Зошит у кошику'); },
 };
 // перехід між «розворотом» і однією сторінкою при зміні ширини вікна
 let nbWasSpread = nbSpread();
 addEventListener('resize', () => { const s = nbSpread(); if (s !== nbWasSpread && S.ui.view === 'notes' && nbCur()) { nbWasSpread = s; if (s) S.ui.nbPage -= (S.ui.nbPage || 0) % 2; render(); } nbWasSpread = s; });
 
+function nbZoom() { const avail = innerHeight - (innerWidth < 700 ? 230 : 210); return Math.max(.62, Math.min(1, avail / 666)).toFixed(3); }
+addEventListener('resize', () => { const f = document.querySelector('.nb-fit'); if (f) f.style.zoom = nbZoom(); });
+/* ── кошик: зошити, сторінки, нотатки (30 днів) ── */
+function toTrash(kind, data) { S.trash = S.trash || []; S.trash.push({ id: uid(), kind, when: Date.now(), data: JSON.parse(JSON.stringify(data)) }); }
+function purgeTrash() { if (!S.trash) return; const n = S.trash.length; S.trash = S.trash.filter(t => Date.now() - t.when < 30 * 864e5); if (S.trash.length !== n) persist(); }
+window.Tr = {
+  open() {
+    purgeTrash(); const list = (S.trash || []).slice().reverse();
+    const label = t => t.kind === 'notebook' ? `📓 Зошит «${esc(t.data.name)}»` : t.kind === 'pages' ? `📄 ${t.data.pages.length === 2 ? 'Дві сторінки' : 'Сторінка'} з «${esc(t.data.nbName)}»` : `📝 Нотатка: ${esc(String(t.data.text).slice(0, 40))}`;
+    const prev = t => t.kind === 'pages' ? esc(t.data.pages.map(x => Array.isArray(x) ? x.map(i => i && i.t).filter(Boolean).join(', ') : x).join(' ').slice(0, 90)) : '';
+    openModal(`<h3>🗑 Кошик</h3><p class="muted tiny" style="margin-bottom:8px">Тут лежить видалене. Через 30 днів зникає саме.</p>
+      ${list.map(t => { const left = 30 - Math.floor((Date.now() - t.when) / 864e5); return `<div class="pay"><div class="body"><div>${label(t)}</div><div class="tiny muted">${prev(t) ? prev(t) + ' · ' : ''}зникне через ${days(left)}</div></div><button class="btn ghost sm" onclick="Tr.restore('${t.id}')">Відновити</button><button class="act x" title="Видалити назавжди" onclick="Tr.kill('${t.id}')">×</button></div>`; }).join('') || '<div class="empty">Кошик порожній</div>'}
+      <div class="m-foot">${list.length ? '<button class="btn danger" onclick="Tr.empty()">Очистити кошик</button>' : ''}<button class="btn" onclick="closeModal()">Закрити</button></div>`);
+  },
+  restore(id) {
+    const t = S.trash.find(x => x.id === id); if (!t) return;
+    if (t.kind === 'notebook') notebooks().push(t.data);
+    if (t.kind === 'pages') { const nb = notebooks().find(n => n.id === t.data.nbId); if (nb) nb.pages.splice(Math.min(t.data.index, nb.pages.length), 0, ...t.data.pages); else notebooks().push({ id: uid(), name: t.data.nbName + ' (відновлено)', cover: 'leopard', kind: Array.isArray(t.data.pages[0]) ? 'shop' : 'text', pages: t.data.pages }); }
+    if (t.kind === 'note') S.notes.unshift(t.data);
+    S.trash = S.trash.filter(x => x.id !== id); commit(); Tr.open(); toast('Відновлено');
+  },
+  kill(id) { if (!confirm('Видалити назавжди?')) return; S.trash = S.trash.filter(x => x.id !== id); commit(); Tr.open(); },
+  empty() { if (!confirm('Очистити кошик назавжди?')) return; S.trash = []; commit(); Tr.open(); },
+};
 function vNotes() {
   const nb = nbCur();
   if (nb) {
@@ -1591,12 +1622,14 @@ function vNotes() {
     setTimeout(() => { const st = $('#nb-stage'); if (st) { nbBind(st); nbCount(); st.querySelectorAll('.nb-ta').forEach(ta => NB.fit(ta)); } }, 0);
     return `<div class="nb-top"><button class="btn ghost sm" onclick="NB.close()">‹ Полиця</button><h2>${esc(nb.name)}</h2><span class="muted small" id="nb-count"></span><span style="flex:1"></span>
       ${nb.kind === 'shop' ? `<button class="btn ghost sm" onclick="NB.uncheck()">Зняти галочки</button><button class="btn sm" onclick="NB.copy()">📋 Скопіювати відмічене</button>` : `<button class="btn ghost sm" onclick="NB.copy()">📋 Скопіювати</button>`}
-      <button class="act" title="Видалити сторінку" onclick="NB.delPage()">🗑</button><button class="act" title="Назва й обкладинка" onclick="NB.edit('${nb.id}')">✎</button></div>
-      ${nbStageHTML(nb)}
+      <button class="act" title="Скасувати (повернути стерте)" onclick="NB.undo()">↶</button><button class="act" title="Сторінку в кошик" onclick="NB.delPage()">🗑</button><button class="act" title="Назва й обкладинка" onclick="NB.edit('${nb.id}')">✎</button></div>
+      <div class="nb-fit" style="zoom:${nbZoom()}">${nbStageHTML(nb)}</div>
       <div class="nb-nav"><button class="btn ghost sm" onclick="NB.go(-1)">‹ Назад</button><span class="muted tiny">потягни за край сторінки або натисни на куточок</span><button class="btn ghost sm" onclick="NB.go(1)">Далі ›</button></div>`;
   }
-  return `<div class="card-h" style="margin:4px 2px 14px"><h2>📓 Мої зошити</h2><button class="btn sm" onclick="NB.edit()">+ Новий зошит</button></div>
-    <div class="shelf">${notebooks().map(n => `<button class="nb-cover" onclick="NB.open('${n.id}')" style="background-image:url(notebook/cover-${n.cover}.jpg)"><span class="nb-label"><b>${esc(n.name)}</b><i></i><i></i><small>${n.kind === 'shop' ? '🛒 список' : `${n.pages.length} ${plural(n.pages.length, 'сторінка', 'сторінки', 'сторінок')}`}</small></span></button>`).join('')}</div>`;
+  const ed = S.ui.nbEdit, tr = (S.trash || []).length;
+  return `<div class="card-h" style="margin:4px 2px 14px"><h2>📓 Мої зошити</h2><button class="btn ghost sm" onclick="Tr.open()">🗑 Кошик${tr ? ' · ' + tr : ''}</button><button class="btn ${ed ? '' : 'ghost'} sm" onclick="NB.editMode()">${ed ? '✓ Готово' : '✎ Редагувати'}</button><button class="btn sm" onclick="NB.edit()">+ Новий зошит</button></div>
+    <div class="shelf ${ed ? 'editing' : ''}">${notebooks().map((n, i, arr) => `<div class="nb-wrap"><button class="nb-cover" onclick="${ed ? `NB.edit('${n.id}')` : `NB.open('${n.id}')`}" style="background-image:url(notebook/cover-${n.cover}.jpg)"><span class="nb-label"><b>${esc(n.name)}</b><i></i><i></i><small>${n.kind === 'shop' ? '🛒 список' : `${n.pages.length} ${plural(n.pages.length, 'сторінка', 'сторінки', 'сторінок')}`}</small></span></button>
+      ${ed ? `<div class="nb-tools">${i > 0 ? `<button class="act" title="Лівіше" onclick="NB.move('${n.id}',-1)">‹</button>` : '<span></span>'}<button class="act" title="Назва й обкладинка" onclick="NB.edit('${n.id}')">✎</button><button class="act x" title="У кошик" onclick="NB.del('${n.id}')">🗑</button>${i < arr.length - 1 ? `<button class="act" title="Правіше" onclick="NB.move('${n.id}',1)">›</button>` : '<span></span>'}</div>` : ''}</div>`).join('')}</div>`;
 }
 
 /* ═══════════════ ЗАПАСИ ═══════════════ */
@@ -1872,6 +1905,86 @@ function vStockBuy() {
     <aside class="st-side"><section class="tex tex-leopard"><div class="card-h"><h2>⚠ Обов'язково докупити</h2></div>${stMustHTML() || '<div class="empty">Усього вистачає 🐆</div>'}</section></aside></div>`;
 }
 
+/* ═══════════════ МАЙСТЕР «ПОЧАТИ БЮДЖЕТ» ═══════════════ */
+const WZ_STEPS = ['Рахунки', 'Зарплата', 'Постійні платежі', 'Конверти', 'Заощадження', 'Ліміт'];
+const needsSetup = () => !B().setupDone && Object.values(B().accounts).every(v => !v) && !B().txs.length;
+window.W = {
+  open(step = 0) { W.step = step; W.render(); },
+  render() {
+    const b = B(), s = W.step, dots = WZ_STEPS.map((n, i) => `<span class="wz-dot ${i < s ? 'done' : i === s ? 'on' : ''}" title="${n}"></span>`).join('');
+    let body = '';
+    if (s === 0) body = `<p class="small muted" style="margin-bottom:10px">Скільки грошей у тебе <b>зараз</b> на кожному рахунку? Якщо рахунку немає, лиши 0.</p>
+      ${Object.keys(ACCS).map(k => `<div class="wz-row">${accIcon(k, 28)}<span>${ACCS[k]}</span><input data-acc="${k}" inputmode="decimal" value="${b.accounts[k] || ''}" placeholder="0"></div>`).join('')}`;
+    if (s === 1) body = `<p class="small muted" style="margin-bottom:10px">Звідси починається «бюджетний місяць»: витрати рахуються від дня зарплати до наступної.</p>
+      <div class="row2"><div class="field"><label>Зарплата зазвичай приходить (число)</label><input id="wz-payday" inputmode="numeric" value="${b.payday || 27}"></div>
+      <div class="field"><label>Остання зарплата прийшла</label><input type="date" id="wz-ms" value="${b.monthStart || ''}"></div></div>
+      <p class="tiny muted">Саму суму зарплати вносити не треба: вона вже на рахунках з попереднього кроку.</p>`;
+    if (s === 2) {
+      const rows = b.recurring.length ? b.recurring : ['Оренда', 'Комуналка', 'Інтернет', 'Київстар'].map(n => ({ id: '', name: n, amount: '', day: '', envId: '' }));
+      body = `<p class="small muted" style="margin-bottom:10px">Те, що платиш <b>щомісяця</b>. Порожні рядки не збережуться. Додати свої можна кнопкою нижче.</p>
+        <div id="wz-rec">${rows.map(r => W._recRow(r)).join('')}</div>
+        <button class="btn ghost sm" onclick="document.getElementById('wz-rec').insertAdjacentHTML('beforeend',W._recRow({name:'',amount:'',day:''}))">+ Ще платіж</button>
+        <p class="tiny muted" style="margin-top:8px">Для комуналки впиши приблизну суму: її можна уточнювати щомісяця.</p>`;
+    }
+    if (s === 3) {
+      const need = {}; b.recurring.forEach(r => { if (r.envId) need[r.envId] = (need[r.envId] || 0) + r.amount; });
+      body = `<p class="small muted" style="margin-bottom:10px">Скільки грошей уже <b>відкладено</b> на кожну ціль. Вони лишаються на рахунках, але не рахуються у «Вільно».</p>
+        ${b.envelopes.map(e => `<div class="wz-row">${folderImg(envPrint(e), 30)}<span>${esc(e.name)}${need[e.id] ? `<div class="tiny muted">на оплати ~${money(need[e.id])}</div>` : ''}</span><input data-env="${e.id}" inputmode="decimal" value="${e.amount || ''}" placeholder="0"></div>`).join('')}
+        <p class="tiny muted">Усього на рахунках: <b>${money(balance())}</b>. Конверти можна перейменувати або додати пізніше в «Відкладено ▾».</p>`;
+    }
+    if (s === 4) body = `<p class="small muted" style="margin-bottom:10px">Гроші, які <b>не витрачаєш</b> на щодень: подушка, тату, зуби… Вони окремо від балансу.</p>
+      <div id="wz-sav">${b.savings.map(x => W._savRow(x)).join('')}</div>
+      <button class="btn ghost sm" onclick="document.getElementById('wz-sav').insertAdjacentHTML('beforeend',W._savRow({name:'',target:'',saved:''}))">+ Ще ціль</button>`;
+    if (s === 5) body = `<p class="small muted" style="margin-bottom:10px">Скільки на місяць можна витратити на <b>спонтанне</b> (суші, лак, дрібнички), перш ніж додаток спитає «А чи справді це треба?».</p>
+      <div class="field"><label>Ліміт, ₴</label><input id="wz-lim" inputmode="decimal" value="${b.limits.spontan}"></div>`;
+    openModal(`<div class="wz-head"><h3>💸 Почати бюджет</h3><span class="tiny muted">крок ${s + 1} з ${WZ_STEPS.length}: ${WZ_STEPS[s]}</span></div><div class="wz-dots">${dots}</div>${body}
+      <div class="m-foot">${s > 0 ? `<button class="btn ghost" onclick="W.next(-1)">‹ Назад</button>` : `<button class="btn ghost" onclick="closeModal()">Пізніше</button>`}<button class="btn" onclick="W.next(1)">${s === WZ_STEPS.length - 1 ? 'Готово ✓' : 'Далі ›'}</button></div>`);
+  },
+  _recRow(r) {
+    return `<div class="wz-rec" data-id="${r.id || ''}"><input class="r-name" value="${esc(r.name || '')}" placeholder="Назва"><input class="r-amt" inputmode="decimal" value="${r.amount || ''}" placeholder="₴"><input class="r-day" inputmode="numeric" value="${r.day || ''}" placeholder="число">
+      <select class="r-env"><option value="">конверт</option>${B().envelopes.map(e => `<option value="${e.id}" ${e.id === r.envId || (!r.envId && W._guessEnv(r.name) === e.id) ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select><button class="act x" onclick="this.parentNode.remove()">×</button></div>`;
+  },
+  _guessEnv(name) { const n = String(name || '').toLowerCase(); const f = re => (B().envelopes.find(e => re.test(e.name)) || {}).id; return /оренд/.test(n) ? f(/оренд/i) : /комунал/.test(n) ? f(/комунал/i) : /інтернет|київстар|зв'язок|телефон/.test(n) ? f(/інтернет|зв'язок/i) : ''; },
+  _savRow(x) { return `<div class="wz-rec" data-id="${x.id || ''}"><input class="s-name" value="${esc(x.name || '')}" placeholder="Назва"><input class="s-saved" inputmode="decimal" value="${x.saved || ''}" placeholder="вже є ₴"><input class="s-target" inputmode="decimal" value="${x.target || ''}" placeholder="мета ₴"><button class="act x" onclick="this.parentNode.remove()">×</button></div>`; },
+  collect() {
+    const b = B(), s = W.step;
+    if (s === 0) document.querySelectorAll('[data-acc]').forEach(i => b.accounts[i.dataset.acc] = num(i.value));
+    if (s === 1) { b.payday = Math.min(31, Math.max(1, parseInt(val('wz-payday')) || 27)); const ms = val('wz-ms'); if (ms) b.monthStart = ms; }
+    if (s === 2) {
+      const mk = monthKey(today()), keep = [];
+      document.querySelectorAll('#wz-rec .wz-rec').forEach(row => {
+        const name = row.querySelector('.r-name').value.trim(), amount = num(row.querySelector('.r-amt').value), day = Math.min(31, Math.max(1, parseInt(row.querySelector('.r-day').value) || 1)), envId = row.querySelector('.r-env').value || null;
+        if (!name || !amount) return;
+        const old = b.recurring.find(r => r.id && r.id === row.dataset.id);
+        const cat = /оренд/i.test(name) ? 'Оренда' : /комунал/i.test(name) ? 'Комунальні' : /інтернет/i.test(name) ? 'Інтернет' : /київстар|зв'язок|телефон/i.test(name) ? 'Київстар' : 'Інше';
+        const r = old ? Object.assign(old, { name, amount, day, envId }) : { id: uid(), name, amount, day, cat, envId, approx: /комунал/i.test(name), from: mk };
+        keep.push(r);
+      });
+      const gone = b.recurring.filter(r => !keep.includes(r)).map(r => r.id);
+      b.payments = b.payments.filter(p => !(gone.includes(p.recurringId) && p.status !== 'paid'));
+      keep.forEach(r => b.payments.filter(p => p.recurringId === r.id && p.status === 'planned').forEach(p => { p.name = r.name; p.amount = r.amount; p.envId = r.envId; p.date = `${monthKey(p.date)}-${pad(Math.min(r.day, lastDay(monthKey(p.date))))}`; }));
+      b.recurring = keep; ensureRecurring();
+    }
+    if (s === 3) document.querySelectorAll('[data-env]').forEach(i => { const e = envById(i.dataset.env); if (e) e.amount = Math.max(0, num(i.value)); });
+    if (s === 4) {
+      const keep = [];
+      document.querySelectorAll('#wz-sav .wz-rec').forEach(row => {
+        const name = row.querySelector('.s-name').value.trim(); if (!name) return;
+        const d = { name, saved: num(row.querySelector('.s-saved').value), target: num(row.querySelector('.s-target').value) };
+        const old = b.savings.find(x => x.id && x.id === row.dataset.id);
+        keep.push(old ? Object.assign(old, d) : { id: uid(), ...d });
+      });
+      b.savings = keep;
+    }
+    if (s === 5) b.limits.spontan = num(val('wz-lim')) || 2000;
+  },
+  next(d) {
+    W.collect(); persist();
+    if (d > 0 && W.step === WZ_STEPS.length - 1) { B().setupDone = true; closeAllModals(); commit(); toast('Бюджет налаштовано 🐆 Можна вести!'); return; }
+    W.step = Math.max(0, W.step + d); W.render();
+  },
+};
+
 /* ═══════════════ СТАРТ ═══════════════ */
 // Нова доба → перемальовуємо (дата завжди береться з пристрою)
 let lastDay_ = today();
@@ -1894,6 +2007,7 @@ if (!S.ui._clean1) {
   persist();
 }
 try { const last = backups().slice(-1)[0]; if (!last || Date.now() - last.t > 20 * 3600e3) backup('щоденна'); } catch (e) { }
+purgeTrash();
 nextQuote();
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { });
