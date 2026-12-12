@@ -53,7 +53,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 20;
+const APP_VERSION = 21;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -79,9 +79,60 @@ const B = () => S.budget;
 let S = (() => { try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && s.v === 2) return s; } catch (e) { } return null; })();
 
 function persist(sync = true) {
-  S.updated = Date.now();
+  if (sync) S.updated = Date.now();   // лише справжні зміни даних (не згортання папок тощо)
   try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { }
   if (sync && window.Sync) window.Sync.push();
+}
+
+/* ── дані для хмари: без налаштувань вигляду цього пристрою, ключі завжди в одному порядку ── */
+function stable(x) {
+  if (Array.isArray(x)) return '[' + x.map(v => v === undefined ? 'null' : stable(v)).join(',') + ']';
+  if (x && typeof x === 'object') return '{' + Object.keys(x).sort().filter(k => x[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(x[k])).join(',') + '}';
+  return JSON.stringify(x === undefined ? null : x);
+}
+const LOCAL_ONLY = ['ui', 'updated', 'cloudSynced'];
+function syncData() { const o = {}; Object.keys(S).forEach(k => { if (!LOCAL_ONLY.includes(k)) o[k] = S[k]; }); return stable(o); }
+
+/* ── злиття змін з двох пристроїв відносно останнього спільного стану ── */
+const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
+const jeq = (a, b) => stable(a) === stable(b);
+const DELTA_KEYS = new Set(['cash', 'mono', 'privat', 'transit', 'saved', 'repaid', 'qty']);
+function merge3(b, l, r, k, coll) {
+  if (jeq(l, b)) return r;
+  if (jeq(r, b)) return l;
+  if (jeq(l, r)) return l;
+  if (typeof l === 'number' && typeof r === 'number' && typeof b === 'number' && (DELTA_KEYS.has(k) || (k === 'amount' && coll === 'envelopes'))) return Math.round((r + l - b) * 100) / 100;
+  if (Array.isArray(l) && Array.isArray(r)) {
+    const byId = a => a.every(x => isObj(x) && x.id != null);
+    if (byId(l) && byId(r) && (l.length || r.length)) return mergeById(Array.isArray(b) ? b.filter(isObj) : [], l, r, k);
+    if (k === 'pinned') { const bs = new Set(b || []); const out = r.filter(x => l.includes(x) || !bs.has(x)); l.forEach(x => { if (!out.includes(x) && !bs.has(x)) out.push(x); }); return out; }
+    return l;
+  }
+  if (isObj(l) && isObj(r)) {
+    const bo = isObj(b) ? b : {}, out = {};
+    new Set([...Object.keys(r), ...Object.keys(l)]).forEach(key => {
+      if (!(key in l) && key in bo) return;   // видалили тут
+      if (!(key in r) && key in bo) return;   // видалили там
+      out[key] = merge3(bo[key], l[key], r[key], key, coll);
+    });
+    return out;
+  }
+  return l;
+}
+function mergeById(b, l, r, coll) {
+  const bm = new Map(b.map(x => [x.id, x])), lm = new Map(l.map(x => [x.id, x])), rm = new Map(r.map(x => [x.id, x])), out = [];
+  r.forEach(x => { if (!lm.has(x.id)) { if (!bm.has(x.id)) out.push(x); return; } out.push(merge3(bm.get(x.id), lm.get(x.id), x, null, coll)); });
+  l.forEach(x => { if (!rm.has(x.id) && !bm.has(x.id)) out.push(x); });
+  return out;
+}
+
+/* ── резервні копії на цьому пристрої ── */
+const BK_KEY = 'bc_backups';
+function backups() { try { return JSON.parse(localStorage.getItem(BK_KEY)) || []; } catch (e) { return []; } }
+function backup(reason) {
+  let list = backups(); list.push({ t: Date.now(), reason, data: syncData() });
+  list = list.slice(-12);
+  while (list.length) { try { localStorage.setItem(BK_KEY, JSON.stringify(list)); break; } catch (e) { list.shift(); } }
 }
 function commit() { persist(); render(); }
 
@@ -128,11 +179,24 @@ if (!S) { S = defaultState(); migrateLocal(); }
 
 // ── синхронізація (викликається з sync.js) ──
 window.App = {
-  setSync(text, kind, user) { App._user = user; const el = $('#sync'); if (el) { el.textContent = user ? text : (kind === 'busy' ? text : 'Не увійшла · натисни, щоб увійти'); el.className = 'sync ' + (user ? kind : 'warn') + (user ? '' : ' login'); el.onclick = user ? null : () => window.Sync && Sync.signIn(); } },
+  setSync(text, kind, user) { const was = App._authKnown && !!App._user; App._user = user; App._authKnown = true; if (was !== !!user || !App._bannerDone) { App._bannerDone = 1; setTimeout(render, 0); } const el = $('#sync'); if (el) { el.textContent = user ? text : (kind === 'busy' ? text : 'Не увійшла · натисни, щоб увійти'); el.className = 'sync ' + (user ? kind : 'warn') + (user ? '' : ' login'); el.onclick = user ? null : () => window.Sync && Sync.signIn(); } },
   markSynced() { if (App._user && !S.cloudSynced) { S.cloudSynced = true; try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { } } },
   needsMigration: () => !S.migrated && S.tasks.length === 0,
   migrateFromCloud(d) { if (migrateFrom(k => d[k] ?? null)) { persist(); render(); toast('Підтягнула твої дані зі старої версії 💾'); } },
   exportForSync: () => ({ _ts: S.updated || Date.now(), state: JSON.stringify(S) }),
+  getData: () => syncData(),
+  isPristine: () => !S.tasks.length && !S.notes.length && !S.goals.length && !S.budget.txs.length && !(S.stock && S.stock.items.length) && Object.values(S.budget.accounts).every(v => !v),
+  merge(b, l, r) { try { return stable(merge3(JSON.parse(b), JSON.parse(l), JSON.parse(r), null, null)); } catch (e) { console.warn('merge', e); return l; } },
+  backup: r => backup(r),
+  apply(str) {
+    const d = safeJSON(str); if (!d || d.v !== 2) return;
+    const ui = S.ui, upd = S.updated; S = d; S.ui = ui; S.updated = upd; S.cloudSynced = true;
+    try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { }
+    const ae = document.activeElement;
+    if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && ($('#view').contains(ae) || $('#ov'))) { if (!App._waitR) { App._waitR = 1; ae.addEventListener('blur', () => { App._waitR = 0; setTimeout(render, 50); }, { once: true }); } }
+    else render();
+  },
+  saved() { const d = new Date(); App.setSync(`Збережено о ${pad(d.getHours())}:${pad(d.getMinutes())}`, 'ok', App._user); },
   onRemote(d, initial) {
     const rs = safeJSON(d.state);
     if (!rs || rs.v !== 2) return;
@@ -748,6 +812,8 @@ window.Set_ = {
         <div class="row2"><div class="field"><label>Ліміт на спонтанне / міс, ₴</label><input id="s-lim" inputmode="decimal" value="${b.limits.spontan}"></div><div class="field"><label>Зарплата зазвичай приходить</label><input id="s-pay" inputmode="numeric" value="${b.payday}"></div></div>
         <button class="btn ghost sm" onclick="Set_.recurring()">🔁 Постійні платежі (${b.recurring.length})</button>
         <button class="btn ghost sm" onclick="closeModal();Bd.env()">+ Новий конверт</button></div>
+      <div class="card"><div class="card-h"><h3>Автоматичні копії на цьому пристрої</h3></div><p class="muted tiny" style="margin-bottom:6px">Робляться самі щодня і перед кожною синхронізацією, яка щось замінює.</p>
+        ${backups().slice().reverse().map((b, i, arr) => { const d = safeJSON(b.data) || {}; const dt = new Date(b.t); return `<div class="pay"><div class="body"><div class="small">${dt.getDate()} ${MONTHS_G[dt.getMonth()]}, ${pad(dt.getHours())}:${pad(dt.getMinutes())}</div><div class="tiny muted">${esc(b.reason)} · задач ${(d.tasks || []).length} · записів бюджету ${((d.budget || {}).txs || []).length} · запасів ${((d.stock || {}).items || []).length}</div></div><button class="btn ghost sm" onclick="Set_.restoreBk(${arr.length - 1 - i})">Відновити</button></div>`; }).join('') || '<div class="empty">Ще немає</div>'}</div>
       <div class="card"><div class="card-h"><h3>Резервна копія</h3></div><p class="muted tiny" style="margin-bottom:8px">Файл з усіма твоїми даними, про всяк випадок.</p>
         <button class="btn ghost sm" onclick="Set_.export()">⬇ Завантажити</button> <label class="btn ghost sm">⬆ Відновити<input type="file" accept=".json" class="hidden" onchange="Set_.import(this.files[0])"></label></div>
       <p class="muted tiny" style="margin-top:12px">Версія додатку: ${APP_VERSION} · зайнято місця в хмарі: ${Math.max(1, Math.round(JSON.stringify(S).length / 10485.76))}%</p><div class="m-foot"><button class="btn" onclick="Set_.save()">Готово</button></div>`);
@@ -778,6 +844,12 @@ window.Set_ = {
     ensureRecurring(); commit(); Set_.recurring();
   },
   delRec(id) { if (!confirm('Видалити постійний платіж? Майбутні неоплачені теж зникнуть.')) return; const b = B(); b.recurring = b.recurring.filter(r => r.id !== id); b.payments = b.payments.filter(p => !(p.recurringId === id && p.status !== 'paid' && p.date >= today())); commit(); Set_.recurring(); },
+  restoreBk(i) {
+    const b = backups()[i]; if (!b) return;
+    if (!confirm('Повернути дані до цієї копії? Поточний стан теж збережеться як копія.')) return;
+    backup('перед відновленням');
+    const d = safeJSON(b.data); const ui = S.ui; S = d; S.ui = ui; persist(); window.Sync && Sync.restore(); closeAllModals(); render(); toast('Відновлено з копії');
+  },
   export() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); a.download = `bitch-catli-${today()}.json`; a.click(); },
   import(f) { if (!f) return; const r = new FileReader(); r.onload = () => { const s = safeJSON(r.result); if (!s || s.v !== 2) return toast('Це не схоже на копію Bitch Catli'); if (!confirm('Замінити всі поточні дані цією копією?')) return; S = s; closeModal(); commit(); toast('Відновлено з копії'); }; r.readAsText(f); },
 };
@@ -815,7 +887,8 @@ function render() {
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.v === v));
   applyTheme();
   const html = { today: vToday, goals: vGoals, tasks: vTasks, budget: vBudget, stock: vStock, notes: vNotes }[v]();
-  const y = scrollY; $('#view').innerHTML = html; scrollTo(0, y);
+  const banner = App._authKnown && !App._user ? `<div class="login-banner"><span>⚠ Ти не увійшла: усе, що вносиш, зберігається <b>лише на цьому пристрої</b>.</span><button class="btn sm" onclick="Sync.signIn()">Увійти через Google</button></div>` : '';
+  const y = scrollY; $('#view').innerHTML = banner + html; scrollTo(0, y);
   $('#fab').classList.toggle('hidden', v !== 'budget');
 }
 window.go = v => { S.ui.view = v; persist(false); render(); scrollTo(0, 0); };
@@ -1820,6 +1893,7 @@ if (!S.ui._clean1) {
   }
   persist();
 }
+try { const last = backups().slice(-1)[0]; if (!last || Date.now() - last.t > 20 * 3600e3) backup('щоденна'); } catch (e) { }
 nextQuote();
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { });
