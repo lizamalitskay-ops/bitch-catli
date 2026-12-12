@@ -53,7 +53,7 @@ const accIcon = (k, s = 30) => k === 'cash'
 
 // ── стан ──
 const STORE = 'bc_state_v2';
-const APP_VERSION = 23;
+const APP_VERSION = 24;
 function defaultBudget() {
   const env = n => ({ id: uid(), name: n, amount: 0, carry: 0 });
   const envs = ['Оренда', 'Комуналка', "Інтернет і зв'язок", 'Їжа', 'Кіт', 'Проїзд', 'Гігієна і дім', 'Наступний місяць'].map(env);
@@ -1928,41 +1928,61 @@ function rcUnit(u) {
 }
 const rcNum = s => { s = String(s).replace(',', '.').trim(); if (/^\d+\s*\/\s*\d+$/.test(s)) { const [a, b] = s.split('/').map(Number); return a / b; } if (s === '½') return .5; if (s === '¼') return .25; const m = s.match(/^(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?$/); return m ? (m[2] ? (+m[1] + +m[2]) / 2 : +m[1]) : NaN; };
 
+
+const RC_WNUM = { 'пів': .5, 'половина': .5, 'півтори': 1.5, 'півтора': 1.5, 'один': 1, 'одна': 1, 'одне': 1, 'два': 2, 'дві': 2, 'три': 3, 'чотири': 4, "п'ять": 5, 'пʼять': 5, 'шість': 6 };
+const RC_TASTE = /(за смаком|по смаку|до смаку|на смак|трохи|щіпка|щіпочка|для смаження|для змащування|для обсмаження|для подачі|за бажанням|опціонально|на око|скільки візьме)\.?$/i;
+// розбиває «Сіль, перець» на окремі інгредієнти
+function rcSplit(name, amount, unit) {
+  const parts = /,| та | і | й /.test(name) && amount == null ? name.split(/\s*(?:,| та | і | й )\s*/) : [name];
+  return parts.map(n => n.replace(/[,;.:\-–—]+$/, '').trim()).filter(n => n && n.length < 50).map(n => ({ id: uid(), name: n, amount, unit, itemId: null }));
+}
+// один рядок → інгредієнт(и) або null
+function rcLine(raw, numRe, unitRe, section) {
+  if (section === 'steps') return null;
+  if (/^\d+[.)]\s+\S/.test(raw) && raw.length > 25 || raw.length > 90) return null;
+  let line = raw.replace(/\s+/g, ' ');
+  // дужки: якщо кількість поза дужками є — прибираємо їх, інакше розкриваємо
+  const outside = line.replace(/\([^)]*\)/g, ' ');
+  line = (/\d/.test(outside) ? outside : line.replace(/[()]/g, ' ')).replace(/\s+/g, ' ').trim();
+  // слова-числа: «пів склянки», «дві склянки»
+  line = line.replace(/(^|[:\-–—]\s*|\s)(пів|половина|півтори|півтора|один|одна|одне|два|дві|три|чотири|п['ʼ]ять|шість)(?=\s)/i, (m0, pre, w) => pre + RC_WNUM[w.toLowerCase().replace(/['ʼ]/, "'")]);
+  line = line.replace(/(\d)\s*(пів)(?=\s)/, '$1.5');
+  let amount = null, unit = '', name = null;
+  const m = line.match(new RegExp('^' + numRe + '\\s*' + unitRe + '?\\.?\\s+(.+)$', 'i'));
+  const m2 = !m && line.match(new RegExp('^(.+?)\\s*[:\\-–—]?\\s*' + numRe + '\\s*' + unitRe + '?\\.?\\s*(?:' + RC_TASTE.source.replace('\\.?$', '') + ')?[.;,]?$', 'i'));
+  const taste = line.match(new RegExp('^(.+?)\\s*[:\\-–—,]?\\s*' + RC_TASTE.source, 'i'));
+  if (m) { amount = rcNum(m[1]); unit = m[2] || ''; name = m[3]; }
+  else if (m2) { name = m2[1]; amount = rcNum(m2[2]); unit = m2[3] || ''; }
+  else if (taste && line.length < 60) { name = taste[1]; unit = 'за смаком'; }
+  else return null;
+  name = name.replace(/\s*[:\-–—]\s*$/, '').trim();
+  if (/^ложк/.test(unit) || /^ст/.test(unit)) unit = 'ст. л.';
+  if (/^ч/.test(unit)) unit = 'ч. л.';
+  if (isNaN(amount)) amount = null;
+  if (!unit) unit = amount != null && amount >= 30 ? 'г' : 'шт';
+  return rcSplit(name, amount, unit);
+}
+const RC_FILLER = /^(рафін\S*|нерафін\S*|свіж\S*|тепл\S*|холодн\S*|кімнатн\S*|рослинн\S*|звичайн\S*|дрібн\S*|велик\S*|середн\S*|мал\S*|домашн\S*|жирн\S*|температур\S*|для|або|на|з|із|без)$/;
 // розбір вставленого тексту рецепта
 function rcParse(text) {
   const lines = String(text).split(/\r?\n/).map(l => l.replace(/^[\s•\-–—*·▪●◦✓✔☐]+/, '').trim());
   const out = { title: '', portions: null, time: '', ingredients: [], steps: [] };
   let section = null;
   const numRe = '(\\d+(?:[.,]\\d+)?(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?|\\d+\\s*/\\s*\\d+|½|¼)';
-  const unitRe = '(кг|кілограм\\S*|г|гр|грам\\S*|л|літр\\S*|мл|ст\\.?\\s?л\\.?|ч\\.?\\s?л\\.?|столов\\S*\\s+лож\\S*|чайн\\S*\\s+лож\\S*|склянк\\S*|стакан\\S*|шт\\.?|штук\\S*|зубчик\\S*|пучок|пучк\\S*|банк\\S*|пачк\\S*|упаковк\\S*|щіпк\\S*|головк\\S*|скибк\\S*)';
+  const unitRe = '(кг|кілограм\\S*|г|гр|грам\\S*|л|літр\\S*|мл|ст\\.?\\s?ложк\\S*|ч\\.?\\s?ложк\\S*|ложк\\S*|ст\\.?\\s?л\\.?|ч\\.?\\s?л\\.?|столов\\S*\\s+лож\\S*|чайн\\S*\\s+лож\\S*|склянк\\S*|стакан\\S*|шт\\.?|штук\\S*|зубчик\\S*|пучок|пучк\\S*|банк\\S*|пачк\\S*|упаковк\\S*|щіпк\\S*|головк\\S*|скибк\\S*)';
   for (let raw of lines) {
     if (!raw) continue;
     const low = raw.toLowerCase();
     if (/^(інгредієнти|склад|продукти|що потрібно|вам знадобиться)(?=[\s:.!]|$)/.test(low)) { section = 'ing'; continue; }
     if (/^(приготування|спосіб приготування|як готувати|рецепт приготування|кроки|інструкція)(?=[\s:.!]|$)/.test(low)) { section = 'steps'; continue; }
-    const port = low.match(/(?:на|порцій|порції|порція|кількість порцій)\s*[:\-–]?\s*(\d+)\s*(?:порц\S*)?|(\d+)\s*порц/);
+    const port = low.match(/^(?:на|порцій|порції|порція|кількість порцій|виходить|вихід)\s*[:\-–]?\s*(\d+)\s*(?:порц\S*|осіб|персон\S*|людин\S*)?\s*$|(\d+)\s*(?:порц\S*|осіб|персон)/);
     if (port && raw.length < 40) { out.portions = +(port[1] || port[2]); continue; }
     const tm = low.match(/(?:час(?: приготування)?\s*[:\-–]?\s*)?(\d+\s*(?:год\S*|хв\S*)(?:\s*\d+\s*хв\S*)?)/);
     if (tm && raw.length < 40 && /час|хв|год/.test(low) && !/\d+\s*(г|мл|кг)\b/.test(low)) { out.time = tm[1]; continue; }
-    // «200 г борошна» / «2 яйця» / «1 ст. л. цукру»
-    let m = raw.match(new RegExp('^' + numRe + '\\s*' + unitRe + '?\\.?\\s+(.+)$', 'i'));
-    // «борошно — 200 г» / «борошно 200г» / «Молоко: 300 мл»
-    let m2 = !m && raw.match(new RegExp('^(.+?)\\s*[:\\-–—]?\\s*' + numRe + '\\s*' + unitRe + '?\\.?\\s*$', 'i'));
-    const taste = raw.match(/^(.+?)\s*[:\-–—]?\s*(за смаком|по смаку|до смаку|трохи|щіпка)\.?$/i);
-    const isStep = /^\d+[.)]\s+\S/.test(raw) && raw.length > 25 || section === 'steps' || raw.length > 90;
-    if (!isStep && (m || m2 || (taste && raw.length < 50)) && section !== 'steps') {
-      let amount, unit, name;
-      if (m) { amount = rcNum(m[1]); unit = m[2] || ''; name = m[3]; }
-      else if (m2) { name = m2[1]; amount = rcNum(m2[2]); unit = m2[3] || ''; }
-      else { name = taste[1]; amount = null; unit = 'за смаком'; }
-      name = name.replace(/[,;.]+$/, '').replace(/\s*\(.*?\)\s*/g, ' ').trim();
-      if (/столов/.test(unit)) unit = 'ст. л.'; if (/чайн/.test(unit)) unit = 'ч. л.';
-      if (!unit && /^(яй|зубч|цибулин|морквин|картоплин|помідор|огір|лимон|апельсин|банан|яблук|авокадо)/i.test(name)) unit = 'шт';
-      out.ingredients.push({ id: uid(), name, amount: isNaN(amount) ? null : amount, unit: unit || 'шт', itemId: null });
-      continue;
-    }
+    const ings = rcLine(raw, numRe, unitRe, section);
+    if (ings) { out.ingredients.push(...ings); continue; }
     if (!out.title && !section && raw.length < 70 && !/^\d/.test(raw)) { out.title = raw.replace(/[:.]+$/, ''); continue; }
-    if (section === 'ing' && raw.length < 60) { out.ingredients.push({ id: uid(), name: raw.replace(/[,;.]+$/, ''), amount: null, unit: 'за смаком', itemId: null }); continue; }
+    if (section === 'ing' && raw.length < 60 || !section && out.ingredients.length && !out.steps.length && raw.length < 40 && !/[.!?]$/.test(raw)) { out.ingredients.push(...rcSplit(raw, null, 'за смаком')); continue; }
     out.steps.push(raw.replace(/^\d+[.)]\s*/, ''));
   }
   out.ingredients.forEach(ing => { const it = rcMatch(ing.name); if (it) ing.itemId = it.id; });
@@ -1971,19 +1991,20 @@ function rcParse(text) {
 // пошук продукту в запасах за назвою (з урахуванням відмінків)
 function rcWord(s) { const w = stNorm(s).split(' ').filter(x => x.length > 1); return w; }
 function rcMatch(name) {
-  const iw = rcWord(name); if (!iw.length) return null;
-  const first = RC_ALIAS[iw[0]] || iw[0];
+  const all = rcWord(name).map(w => RC_ALIAS[w] || w);
+  const iw = all.filter(w => !RC_FILLER.test(w) && !/^\d/.test(w)); if (!iw.length) return null;
   let best = null, bestScore = 0;
   stockData().items.forEach(it => {
-    const sw = rcWord(it.name); if (!sw.length) return;
-    sw.forEach((w0, wi) => {
-      const w = RC_ALIAS[w0] || w0;
-      let p = 0; while (p < w.length && p < first.length && w[p] === first[p]) p++;
-      const short = Math.min(w.length, first.length);
-      if (p >= 3 && p >= short * .6) { const sc = p / Math.max(w.length, first.length) + (wi === 0 ? .2 : 0) + (iw[1] && sw.includes(iw[1]) ? .3 : 0); if (sc > bestScore) { bestScore = sc; best = it; } }
-    });
+    const sw = rcWord(it.name).map(w => RC_ALIAS[w] || w); if (!sw.length) return;
+    let score = 0;
+    iw.forEach((q, qi) => { let bw = 0; sw.forEach((w, wi) => {
+      let p = 0; while (p < w.length && p < q.length && w[p] === q[p]) p++;
+      const short = Math.min(w.length, q.length);
+      if (p >= 3 && p >= short * .6) bw = Math.max(bw, p / Math.max(w.length, q.length) + (wi === 0 ? .15 : 0));
+    }); score += bw * (qi === 0 ? 1 : .6); });
+    if (score > bestScore) { bestScore = score; best = it; }
   });
-  return best;
+  return bestScore >= .5 ? best : null;
 }
 // кількість у базових одиницях
 function rcNeed(ing, k) {
@@ -2049,7 +2070,7 @@ window.Rc = {
       <div class="field"><label>Інгредієнти · поруч зв'язок із запасами</label><div id="rc-ings">${r.ingredients.map(ingRow).join('')}</div>
         <button class="btn ghost sm" onclick="document.getElementById('rc-ings').insertAdjacentHTML('beforeend',Rc._row())">+ Інгредієнт</button></div>
       <div class="field"><label>Спосіб приготування</label><textarea id="rc-steps" rows="6">${esc((r.steps || []).join('\n'))}</textarea></div>
-      <div class="m-foot">${id ? `<button class="btn danger" onclick="Rc.del('${id}')">Видалити</button>` : ''}<button class="btn ghost" onclick="closeModal()">Скасувати</button><button class="btn" onclick="Rc.save()">Зберегти</button></div>`,
+      <div class="m-foot">${id ? `<button class="btn danger" onclick="Rc.del('${id}')">Видалити</button>` : ''}${r.text ? `<button class="btn ghost" onclick="Rc.reparse()" title="Ще раз прочитати вставлений текст">↻ Розібрати заново</button>` : ''}<button class="btn ghost" onclick="closeModal()">Скасувати</button><button class="btn" onclick="Rc.save()">Зберегти</button></div>`,
       o => { o.querySelector('.modal').classList.add('wide'); o.addEventListener('paste', e => { const f = [...(e.clipboardData || {}).files || []].find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); Rc.photo(f); } }); }, id ? () => Rc.view(id) : null);
     Rc._row = () => ingRow({ name: '', amount: '', unit: 'г', itemId: '' }, 0);
   },
@@ -2060,6 +2081,7 @@ window.Rc = {
     r.ingredients = [...document.querySelectorAll('#rc-ings .rc-ing')].map(row => { const a = row.querySelector('.ri-amt').value.trim(); return { id: uid(), name: row.querySelector('.ri-name').value.trim(), amount: a === '' ? null : rcNum(a), unit: row.querySelector('.ri-unit').value, itemId: row.querySelector('.ri-item').value || null }; }).filter(x => x.name);
     r.steps = val('rc-steps').split('\n').map(s => s.trim()).filter(Boolean);
   },
+  reparse() { Rc._collect(); const p = rcParse(Rc._d.text); const id = Rc._id; Object.assign(Rc._d, { ingredients: p.ingredients, steps: p.steps.length ? p.steps : Rc._d.steps, portions: p.portions || Rc._d.portions, time: p.time || Rc._d.time }); Rc.edit(null, Rc._d); Rc._id = id; toast(`Знайшла ${p.ingredients.length} ${plural(p.ingredients.length, 'інгредієнт', 'інгредієнти', 'інгредієнтів')}. Перевір і збережи`); },
   _refresh() { Rc._collect(); const id = Rc._id; const d = Rc._d; Rc.edit(null, d); Rc._id = id; },
   photo(f) {
     if (!f) return; const rd = new FileReader();
